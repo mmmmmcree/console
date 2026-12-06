@@ -14,6 +14,7 @@ using lcf::console::config::k_default_text_buffer_bytes;
 using lcf::console::config::k_default_max_runs;
 using lcf::console::config::k_default_history_capacity;
 using lcf::console::config::k_default_max_input_bytes;
+using lcf::console::config::k_default_submitted_queue_capacity;
 using lcf::console::config::k_default_echo_submitted_input;
 using lcf::console::config::k_default_mirror_to_original_streams;
 using lcf::console::config::k_default_forward_original_stdin;
@@ -42,6 +43,7 @@ using lcf::console::make_error_code;
 using lcf::console::StreamKind;
 using lcf::console::ColorKind;
 using lcf::console::TextStyleFlags;
+using lcf::console::StepStatus;
 using lcf::console::EditKey;
 
 using lcf::console::Rgb;
@@ -51,6 +53,8 @@ using lcf::console::StyledRun;
 using lcf::console::StyledLine;
 using lcf::console::InputStateView;
 using lcf::console::StorageRequirements;
+using lcf::console::operator+;
+using lcf::console::StepReport;
 
 using lcf::console::ConsoleOptions;
 using lcf::console::Console;

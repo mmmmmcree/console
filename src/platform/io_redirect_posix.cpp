@@ -6,14 +6,19 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
+#if defined(__linux__)
+    #include <sys/eventfd.h>
+#endif
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <iostream>
+#include <limits>
 #include <mutex>
 #include <string>
-#include <thread>
 
 namespace lcf::console::details {
 
@@ -41,10 +46,52 @@ void set_cloexec(int fd) noexcept
     if (flags >= 0) { (void)::fcntl(fd, F_SETFD, flags | FD_CLOEXEC); }
 }
 
+void set_nonblock(int fd) noexcept
+{
+    if (fd < 0) { return; }
+    const int flags = ::fcntl(fd, F_GETFL);
+    if (flags >= 0) { (void)::fcntl(fd, F_SETFL, flags | O_NONBLOCK); }
+}
+
+int compute_poll_timeout_ms(IoRedirector::clock_t::time_point deadline) noexcept
+{
+    if (deadline == IoRedirector::clock_t::time_point::max()) { return -1; }
+    const auto now = IoRedirector::clock_t::now();
+    if (deadline <= now) { return 0; }
+    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(deadline - now).count();
+    const auto ms = (us + 999) / 1000;
+    return static_cast<int>(std::min<std::int64_t>(ms, std::numeric_limits<int>::max()));
+}
+
 class PosixIoRedirector final : public IoRedirector
 {
 public:
-    ~PosixIoRedirector() noexcept override { this->detach(); }
+    PosixIoRedirector() noexcept
+    {
+#if defined(__linux__)
+        m_wake_read_fd = ::eventfd(0u, EFD_NONBLOCK | EFD_CLOEXEC);
+        m_wake_write_fd = m_wake_read_fd;
+#else
+        int p[2] {-1, -1};
+        if (::pipe(p) == 0) {
+            set_cloexec(p[0]);
+            set_cloexec(p[1]);
+            set_nonblock(p[0]);
+            set_nonblock(p[1]);
+            m_wake_read_fd = p[0];
+            m_wake_write_fd = p[1];
+        }
+#endif
+    }
+
+    ~PosixIoRedirector() noexcept override
+    {
+        this->detach();
+        if (m_wake_read_fd >= 0) { ::close(m_wake_read_fd); }
+        if (m_wake_write_fd >= 0 and m_wake_write_fd != m_wake_read_fd) { ::close(m_wake_write_fd); }
+        m_wake_read_fd = -1;
+        m_wake_write_fd = -1;
+    }
 
     std::error_code attach(
         bool redirect_stdin, bool redirect_stdout, bool redirect_stderr,
@@ -60,10 +107,6 @@ public:
         std::fflush(stdout);
         std::fflush(stderr);
 
-        if (::pipe(m_stop_pipe.data()) != 0) { return make_error_code(errc::io_redirect_failed); }
-        set_cloexec(m_stop_pipe[0]);
-        set_cloexec(m_stop_pipe[1]);
-
         m_redirect_stdout = redirect_stdout;
         m_redirect_stderr = redirect_stderr;
         m_redirect_stdin = redirect_stdin;
@@ -74,6 +117,7 @@ public:
             int p[2] {-1, -1};
             if (::pipe(p) != 0) { this->detach(); return make_error_code(errc::io_redirect_failed); }
             set_cloexec(p[0]);
+            set_nonblock(p[0]);
             if (::dup2(p[1], STDOUT_FILENO) < 0) {
                 ::close(p[0]);
                 ::close(p[1]);
@@ -83,6 +127,7 @@ public:
             ::close(p[1]);
             std::setvbuf(stdout, nullptr, _IONBF, 0);
             m_stdout_read_fd = p[0];
+            m_stdout_eof = false;
         }
 
         if (m_redirect_stderr) {
@@ -91,6 +136,7 @@ public:
             int p[2] {-1, -1};
             if (::pipe(p) != 0) { this->detach(); return make_error_code(errc::io_redirect_failed); }
             set_cloexec(p[0]);
+            set_nonblock(p[0]);
             if (::dup2(p[1], STDERR_FILENO) < 0) {
                 ::close(p[0]);
                 ::close(p[1]);
@@ -100,6 +146,7 @@ public:
             ::close(p[1]);
             std::setvbuf(stderr, nullptr, _IONBF, 0);
             m_stderr_read_fd = p[0];
+            m_stderr_eof = false;
         }
 
         if (m_redirect_stdin) {
@@ -119,17 +166,17 @@ public:
             std::cin.clear();
             m_stdin_write_fd = p[1];
             m_forward_parent_stdin = forward_original_stdin and m_orig_stdin_fd >= 0 and ::isatty(m_orig_stdin_fd) == 1;
+            if (m_forward_parent_stdin) { set_nonblock(m_orig_stdin_fd); }
         }
 
         m_attached.store(true, std::memory_order_release);
-        m_io_thread = std::thread([this] { this->pollLoop(); });
         return {};
     }
 
     void detach() noexcept override
     {
         if (not m_attached.exchange(false, std::memory_order_acq_rel)
-            and m_stdout_read_fd < 0 and m_stderr_read_fd < 0 and m_stdin_write_fd < 0 and m_stop_pipe[0] < 0) {
+            and m_stdout_read_fd < 0 and m_stderr_read_fd < 0 and m_stdin_write_fd < 0) {
             return;
         }
 
@@ -137,6 +184,8 @@ public:
         std::cerr.flush();
         std::fflush(stdout);
         std::fflush(stderr);
+
+        m_forward_parent_stdin = false;
 
         if (m_redirect_stdout) {
             if (m_orig_stdout_fd >= 0) { (void)::dup2(m_orig_stdout_fd, STDOUT_FILENO); }
@@ -158,21 +207,17 @@ public:
             m_redirect_stdin = false;
         }
 
-        if (m_stop_pipe[1] >= 0) {
-            const char b = 1;
-            const ssize_t n = ::write(m_stop_pipe[1], &b, 1u);
-            (void)n;
-        }
-        if (m_io_thread.joinable()) { m_io_thread.join(); }
+        // Drain any remaining bytes buffered in the pipes now that write ends are closed.
+        while (this->readPipeOnce(m_stdout_read_fd, m_orig_stdout_fd, m_stdout_eof, StreamKind::eStdout)) {}
+        while (this->readPipeOnce(m_stderr_read_fd, m_orig_stderr_fd, m_stderr_eof, StreamKind::eStderr)) {}
 
         if (m_stdout_read_fd >= 0) { ::close(m_stdout_read_fd); m_stdout_read_fd = -1; }
         if (m_stderr_read_fd >= 0) { ::close(m_stderr_read_fd); m_stderr_read_fd = -1; }
         if (m_orig_stdout_fd >= 0) { ::close(m_orig_stdout_fd); m_orig_stdout_fd = -1; }
         if (m_orig_stderr_fd >= 0) { ::close(m_orig_stderr_fd); m_orig_stderr_fd = -1; }
         if (m_orig_stdin_fd >= 0) { ::close(m_orig_stdin_fd); m_orig_stdin_fd = -1; }
-        if (m_stop_pipe[0] >= 0) { ::close(m_stop_pipe[0]); m_stop_pipe[0] = -1; }
-        if (m_stop_pipe[1] >= 0) { ::close(m_stop_pipe[1]); m_stop_pipe[1] = -1; }
-        m_forward_parent_stdin = false;
+        m_pending_parent_line.clear();
+        this->wake();
     }
 
     bool isAttached() const noexcept override { return m_attached.load(std::memory_order_acquire); }
@@ -196,92 +241,145 @@ public:
         }
         return {};
     }
-private:
-    void pollLoop() noexcept
-    {
-        int out_fd = m_stdout_read_fd;
-        int err_fd = m_stderr_read_fd;
-        int parent_in_fd = m_forward_parent_stdin ? m_orig_stdin_fd : -1;
-        bool stopping = false;
-        std::array<char, 4096> buf {};
-        std::string parent_line;
 
-        while (out_fd >= 0 or err_fd >= 0 or (not stopping)) {
-            std::array<pollfd, 4> pfds {{
-                {.fd = out_fd, .events = POLLIN, .revents = 0},
-                {.fd = err_fd, .events = POLLIN, .revents = 0},
-                {.fd = stopping ? -1 : m_stop_pipe[0], .events = POLLIN, .revents = 0},
-                {.fd = stopping ? -1 : parent_in_fd, .events = POLLIN, .revents = 0},
-            }};
-            const int ready = ::poll(pfds.data(), static_cast<nfds_t>(pfds.size()), stopping ? 10 : -1);
+    bool pollOne() noexcept override
+    {
+        if (this->readPipeOnce(m_stdout_read_fd, m_orig_stdout_fd, m_stdout_eof, StreamKind::eStdout)) { return true; }
+        if (this->readPipeOnce(m_stderr_read_fd, m_orig_stderr_fd, m_stderr_eof, StreamKind::eStderr)) { return true; }
+        if (m_forward_parent_stdin and this->readParentStdinOnce()) { return true; }
+        return false;
+    }
+
+    bool hasPending() const noexcept override
+    {
+        if (m_wake_flag.load(std::memory_order_acquire)) { return true; }
+        std::array<pollfd, 3> pfds {};
+        nfds_t count = 0;
+        if (m_stdout_read_fd >= 0 and not m_stdout_eof) { pfds[count++] = {.fd = m_stdout_read_fd, .events = POLLIN, .revents = 0}; }
+        if (m_stderr_read_fd >= 0 and not m_stderr_eof) { pfds[count++] = {.fd = m_stderr_read_fd, .events = POLLIN, .revents = 0}; }
+        if (m_forward_parent_stdin and m_orig_stdin_fd >= 0) { pfds[count++] = {.fd = m_orig_stdin_fd, .events = POLLIN, .revents = 0}; }
+        if (count == 0u) { return false; }
+        const int ready = ::poll(pfds.data(), count, 0);
+        if (ready <= 0) { return false; }
+        for (nfds_t i = 0; i < count; ++i) {
+            if (pfds[i].revents & POLLIN) { return true; }
+        }
+        return false;
+    }
+
+    std::error_code waitUntil(clock_t::time_point deadline) noexcept override
+    {
+        if (this->consumeWakeFlag() or this->hasPending()) { return {}; }
+
+        std::array<pollfd, 4> pfds {};
+        nfds_t count = 0;
+        if (m_wake_read_fd >= 0) { pfds[count++] = {.fd = m_wake_read_fd, .events = POLLIN, .revents = 0}; }
+        if (m_stdout_read_fd >= 0 and not m_stdout_eof) { pfds[count++] = {.fd = m_stdout_read_fd, .events = POLLIN, .revents = 0}; }
+        if (m_stderr_read_fd >= 0 and not m_stderr_eof) { pfds[count++] = {.fd = m_stderr_read_fd, .events = POLLIN, .revents = 0}; }
+        if (m_forward_parent_stdin and m_orig_stdin_fd >= 0) { pfds[count++] = {.fd = m_orig_stdin_fd, .events = POLLIN, .revents = 0}; }
+        if (count == 0u) { return {}; }
+
+        for (;;) {
+            const int timeout_ms = compute_poll_timeout_ms(deadline);
+            const int ready = ::poll(pfds.data(), count, timeout_ms);
             if (ready < 0) {
                 if (errno == EINTR) { continue; }
                 break;
             }
-            if (ready == 0 and stopping) { break; }
+            if (ready > 0 and m_wake_read_fd >= 0 and (pfds[0].revents & POLLIN)) {
+                (void)this->consumeWakeFlag();
+            }
+            break;
+        }
+        return {};
+    }
 
-            if (out_fd >= 0 and (pfds[0].revents & (POLLIN | POLLHUP | POLLERR))) {
-                const ssize_t n = ::read(out_fd, buf.data(), buf.size());
-                if (n > 0) {
-                    const std::string_view chunk {buf.data(), static_cast<std::size_t>(n)};
-                    if (m_callbacks.m_on_output) { m_callbacks.m_on_output(m_callbacks.m_context_p, StreamKind::eStdout, chunk); }
-                    if (m_mirror.load(std::memory_order_acquire)) { write_all_fd(m_orig_stdout_fd, chunk); }
-                } else if (n == 0 or errno != EINTR) {
-                    out_fd = -1;
-                }
-            }
-            if (err_fd >= 0 and (pfds[1].revents & (POLLIN | POLLHUP | POLLERR))) {
-                const ssize_t n = ::read(err_fd, buf.data(), buf.size());
-                if (n > 0) {
-                    const std::string_view chunk {buf.data(), static_cast<std::size_t>(n)};
-                    if (m_callbacks.m_on_output) { m_callbacks.m_on_output(m_callbacks.m_context_p, StreamKind::eStderr, chunk); }
-                    if (m_mirror.load(std::memory_order_acquire)) { write_all_fd(m_orig_stderr_fd, chunk); }
-                } else if (n == 0 or errno != EINTR) {
-                    err_fd = -1;
-                }
-            }
-            if (not stopping and parent_in_fd >= 0 and (pfds[3].revents & (POLLIN | POLLHUP))) {
-                const ssize_t n = ::read(parent_in_fd, buf.data(), buf.size());
-                if (n > 0) {
-                    for (ssize_t i = 0; i < n; ++i) {
-                        const char c = buf[static_cast<std::size_t>(i)];
-                        if (c == '\n') {
-                            if (not parent_line.empty() and parent_line.back() == '\r') { parent_line.pop_back(); }
-                            if (m_callbacks.m_on_parent_stdin) { m_callbacks.m_on_parent_stdin(m_callbacks.m_context_p, parent_line); }
-                            parent_line.clear();
-                        } else {
-                            parent_line.push_back(c);
-                        }
-                    }
-                } else if (n == 0) {
-                    parent_in_fd = -1;
-                }
-            }
-            if (not stopping and (pfds[2].revents & (POLLIN | POLLHUP))) {
-                std::array<char, 16> drain {};
-                const ssize_t n = ::read(m_stop_pipe[0], drain.data(), drain.size());
-                (void)n;
-                stopping = true;
+    void wake() noexcept override
+    {
+        m_wake_flag.store(true, std::memory_order_release);
+        if (m_wake_write_fd < 0) { return; }
+#if defined(__linux__)
+        const std::uint64_t one = 1u;
+        const ssize_t n = ::write(m_wake_write_fd, &one, sizeof(one));
+        (void)n;
+#else
+        const char b = 1;
+        const ssize_t n = ::write(m_wake_write_fd, &b, 1u);
+        (void)n;
+#endif
+    }
+
+    bool consumeWakeFlag() noexcept override
+    {
+        if (m_wake_read_fd >= 0) {
+#if defined(__linux__)
+            std::uint64_t val = 0;
+            while (::read(m_wake_read_fd, &val, sizeof(val)) > 0) {}
+#else
+            std::array<char, 64> drain {};
+            while (::read(m_wake_read_fd, drain.data(), drain.size()) > 0) {}
+#endif
+        }
+        return m_wake_flag.exchange(false, std::memory_order_acq_rel);
+    }
+private:
+    bool readPipeOnce(int read_fd, int mirror_fd, bool & eof, StreamKind stream) noexcept
+    {
+        if (read_fd < 0 or eof) { return false; }
+        std::array<char, 4096> buf {};
+        const ssize_t n = ::read(read_fd, buf.data(), buf.size());
+        if (n > 0) {
+            const std::string_view chunk {buf.data(), static_cast<std::size_t>(n)};
+            if (m_callbacks.m_on_output) { m_callbacks.m_on_output(m_callbacks.m_context_p, stream, chunk); }
+            if (m_mirror.load(std::memory_order_acquire)) { write_all_fd(mirror_fd, chunk); }
+            return true;
+        }
+        if (n == 0) { eof = true; }
+        return false;
+    }
+
+    bool readParentStdinOnce() noexcept
+    {
+        if (m_orig_stdin_fd < 0) { return false; }
+        std::array<char, 256> buf {};
+        const ssize_t n = ::read(m_orig_stdin_fd, buf.data(), buf.size());
+        if (n <= 0) {
+            if (n == 0) { m_forward_parent_stdin = false; }
+            return false;
+        }
+        for (ssize_t i = 0; i < n; ++i) {
+            const char c = buf[static_cast<std::size_t>(i)];
+            if (c == '\n') {
+                if (not m_pending_parent_line.empty() and m_pending_parent_line.back() == '\r') { m_pending_parent_line.pop_back(); }
+                if (m_callbacks.m_on_parent_stdin) { m_callbacks.m_on_parent_stdin(m_callbacks.m_context_p, m_pending_parent_line); }
+                m_pending_parent_line.clear();
+            } else {
+                m_pending_parent_line.push_back(c);
             }
         }
+        return true;
     }
 private:
     IoRedirectCallbacks m_callbacks {};
     std::atomic<bool> m_attached {false};
     std::atomic<bool> m_mirror {true};
+    std::atomic<bool> m_wake_flag {false};
     bool m_redirect_stdout = false;
     bool m_redirect_stderr = false;
     bool m_redirect_stdin = false;
     bool m_forward_parent_stdin = false;
+    bool m_stdout_eof = false;
+    bool m_stderr_eof = false;
     int m_orig_stdout_fd = -1;
     int m_orig_stderr_fd = -1;
     int m_orig_stdin_fd = -1;
     int m_stdout_read_fd = -1;
     int m_stderr_read_fd = -1;
     int m_stdin_write_fd = -1;
-    std::array<int, 2> m_stop_pipe {-1, -1};
+    int m_wake_read_fd = -1;
+    int m_wake_write_fd = -1;
     std::mutex m_stdin_mutex {};
-    std::thread m_io_thread {};
+    std::string m_pending_parent_line {};
 };
 
 } // namespace

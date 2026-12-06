@@ -25,11 +25,12 @@
 #include <variant>
 
 namespace con = lcf::console;
-namespace llog = lcf::log;
 namespace win = lcf::win;
 namespace stdr = std::ranges;
 
 namespace {
+
+namespace log = lcf::log;
 
 constexpr std::array<std::string_view, 9> k_commands {
     "/help", "/log", "/cout", "/cerr", "/colors", "/progress", "/clear", "/quit", "/exit",
@@ -47,9 +48,8 @@ std::string complete_command(std::string_view prefix)
 // Application CLI loop: uses standard std::cin / std::cout / std::cerr and lcf::log directly!
 void run_app_cli_loop(std::atomic<bool> & running, win::Display * wake_display_p)
 {
-    std::cout << "lcf::console sandbox ready. Type '/help' for slash commands.\n" << std::flush;
-    llog::info("Logger connected via stdout (zero direct dependency on lcf::console).");
-    llog::flush();
+    std::cout << "lcf::console sandbox ready. Type '/help' for slash commands.\n";
+    log::info("Logger connected via stdout (zero direct dependency on lcf::console).");
 
     std::string line;
     while (running.load(std::memory_order_acquire) and std::getline(std::cin, line)) {
@@ -57,7 +57,7 @@ void run_app_cli_loop(std::atomic<bool> & running, win::Display * wake_display_p
         const std::string_view sv {line};
         if (sv.empty()) { continue; }
         if (sv.front() != '/') {
-            std::cout << std::format("[stdin] {}\n", sv) << std::flush;
+            std::cout << std::format("[stdin] {}\n", sv);
             continue;
         }
         if (sv == "/help") {
@@ -70,11 +70,9 @@ void run_app_cli_loop(std::atomic<bool> & running, win::Display * wake_display_p
                 << "  /colors               Demo ANSI 16-color and 24-bit TrueColor\n"
                 << "  /progress             Demo in-place \\r progress bar\n"
                 << "  /clear                Clear console screen (ESC[2J)\n"
-                << "  /quit, /exit          Exit application\n"
-                << std::flush;
+                << "  /quit, /exit          Exit application\n";
         } else if (sv == "/quit" or sv == "/exit") {
-            llog::info("Shutdown requested from CLI.");
-            llog::flush();
+            log::info("Shutdown requested from CLI.");
             running.store(false, std::memory_order_release);
             if (wake_display_p) { wake_display_p->wake(); }
             break;
@@ -82,30 +80,30 @@ void run_app_cli_loop(std::atomic<bool> & running, win::Display * wake_display_p
             std::cout << "\x1b[2J" << std::flush;
         } else if (sv == "/colors") {
             std::cout << "\x1b[31mRed \x1b[32mGreen \x1b[33mYellow \x1b[34mBlue \x1b[35mMagenta \x1b[36mCyan\x1b[0m\n";
-            std::cout << "\x1b[38;2;255;120;80mTrueColor \x1b[38;2;120;230;160mRGB \x1b[38;2;110;180;255mGradient\x1b[0m\n" << std::flush;
+            std::cout << "\x1b[38;2;255;120;80mTrueColor \x1b[38;2;120;230;160mRGB \x1b[38;2;110;180;255mGradient\x1b[0m\n";
+            log::info<log::rainbow>("Logger TrueColor gradient via lcf::log.");
         } else if (sv == "/progress") {
             for (int pct = 0; pct <= 100; pct += 10) {
                 std::cout << std::format("\r\x1b[33mWorking: [{:<10}] {:3d}%\x1b[0m", std::string(static_cast<std::size_t>(pct / 10), '#'), pct) << std::flush;
                 std::this_thread::sleep_for(std::chrono::milliseconds(40));
             }
-            std::cout << "\n\x1b[32mDone!\x1b[0m\n" << std::flush;
+            std::cout << "\n\x1b[32mDone!\x1b[0m\n";
         } else if (sv.starts_with("/cout ")) {
-            std::cout << sv.substr(6) << '\n' << std::flush;
+            std::cout << sv.substr(6) << '\n';
         } else if (sv.starts_with("/cerr ")) {
-            std::cerr << sv.substr(6) << '\n' << std::flush;
+            std::cerr << sv.substr(6) << '\n';
         } else if (sv.starts_with("/log ")) {
             const std::string_view rest = sv.substr(5);
             const std::size_t sp = rest.find(' ');
             const std::string_view lvl = (sp == std::string_view::npos) ? std::string_view {"info"} : rest.substr(0, sp);
             const std::string_view msg = (sp == std::string_view::npos) ? rest : rest.substr(sp + 1);
-            if (lvl == "warn") { llog::warn("{}", msg); }
-            else if (lvl == "error") { llog::error("{}", msg); }
-            else if (lvl == "debug") { llog::debug("{}", msg); }
-            else if (lvl == "trace") { llog::trace("{}", msg); }
-            else { llog::info("{}", msg); }
-            llog::flush();
+            if (lvl == "warn") { log::warn("{}", msg); }
+            else if (lvl == "error") { log::error("{}", msg); }
+            else if (lvl == "debug") { log::debug("{}", msg); }
+            else if (lvl == "trace") { log::trace("{}", msg); }
+            else { log::info("{}", msg); }
         } else {
-            std::cout << std::format("Unknown command '{}'. Type '/help'.\n", sv) << std::flush;
+            std::cout << std::format("Unknown command '{}'. Type '/help'.\n", sv);
         }
     }
 }
@@ -114,31 +112,41 @@ void run_app_cli_loop(std::atomic<bool> & running, win::Display * wake_display_p
 
 int main(int argc, char ** argv)
 {
+    namespace log = lcf::log;
     const std::span<char * const> args {argv + 1, static_cast<std::size_t>(argc > 1 ? argc - 1 : 0)};
     const bool cli_mode = stdr::any_of(args, [](const char * a) noexcept { return std::string_view {a} == "--cli"; });
     const bool smoke_mode = stdr::any_of(args, [](const char * a) noexcept { return std::string_view {a} == "--smoke"; });
 
     // Configure lcf::log independently with ANSI TrueColor enabled on stdout.
-    llog::LogOptions log_opts;
-    log_opts.setLoggerName("app")
-        .setLevel(llog::Level::eTrace)
-        .setDispatchMode(llog::DispatchMode::eSync)
-        .setConsole(llog::ConsoleSinkOptions {}.setColorMode(llog::ColorMode::eAlways));
-    (void)llog::configure(std::move(log_opts));
-    llog::LogGuard log_guard {};
+    log::LogOptions log_options;
+    log_options.setLoggerName("app")
+        .setLevel(log::Level::eTrace)
+        .setDispatchMode(log::DispatchMode::eSync)
+        .setConsole(log::ConsoleSinkOptions {}.setColorMode(log::ColorMode::eAlways));
+    (void)log::configure(std::move(log_options));
+    log::LogGuard log_guard {};
 
     if (cli_mode or not LCF_CONSOLE_SANDBOX_HAS_GUI) {
         std::atomic<bool> running {true};
         if (smoke_mode) {
-            auto con_exp = con::Console::create(con::ConsoleOptions {}.setMirrorToOriginalStreams(false).setForwardOriginalStdin(false));
-            if (not con_exp) { return 1; }
-            auto console = std::move(*con_exp);
+            auto expected_console = con::Console::create(con::ConsoleOptions {}.setMirrorToOriginalStreams(false).setForwardOriginalStdin(false));
+            if (not expected_console) { return 1; }
+            auto console = std::move(*expected_console);
             console.setCompletionCallback(&complete_command);
             if (console.attachStandardStreams(true, true, true)) { return 1; }
+            std::thread console_service([&] {
+                while (not console.isStopRequested()) {
+                    if (console.pump().isStopped()) { break; }
+                    if (console.canWait()) { (void)console.waitUntil(); }
+                }
+                (void)console.pump();
+            });
             std::thread cli([&] { run_app_cli_loop(running, nullptr); });
             (void)console.submitLine("/log info smoke-cli");
             (void)console.submitLine("/quit");
             cli.join();
+            console.requestStop();
+            console_service.join();
             console.detachStandardStreams();
             std::cout << "CLI smoke test succeeded.\n";
             return 0;
@@ -148,27 +156,27 @@ int main(int argc, char ** argv)
     }
 
 #if LCF_CONSOLE_SANDBOX_HAS_GUI
-    auto disp_exp = win::Display::create(win::DisplayOptions {}.setMaxWindows(4).setEventQueueCapacity(512));
-    if (not disp_exp) { std::cerr << std::format("Display::create failed: {}\n", disp_exp.error().message()); return 1; }
-    auto display = std::move(*disp_exp);
+    auto expected_display = win::Display::create(win::DisplayOptions {}.setMaxWindows(4).setEventQueueCapacity(512));
+    if (not expected_display) { std::cerr << std::format("Display::create failed: {}\n", expected_display.error().message()); return 1; }
+    auto display = std::move(*expected_display);
 
-    con::ConsoleOptions con_opts;
-    con_opts.setRedirectAllStandardStreams(true)
+    con::ConsoleOptions console_options;
+    console_options.setRedirectAllStandardStreams(true)
         .setMirrorToOriginalStreams(not smoke_mode)
         .setForwardOriginalStdin(not smoke_mode)
         .setWakeTarget(display);
-    auto con_exp = con::Console::create(std::move(con_opts));
-    if (not con_exp) { std::cerr << std::format("Console::create failed: {}\n", con_exp.error().message()); return 1; }
-    auto console = std::move(*con_exp);
+    auto expected_console = con::Console::create(std::move(console_options));
+    if (not expected_console) { std::cerr << std::format("Console::create failed: {}\n", expected_console.error().message()); return 1; }
+    auto console = std::move(*expected_console);
     console.setCompletionCallback(&complete_command);
 
-    win::WindowOptions main_opts;
-    main_opts.setTitle("lcf::console + lcf::win + lcf::log Sandbox (~ Console / F11 Fullscreen)")
+    win::WindowOptions main_window_options;
+    main_window_options.setTitle("lcf::console + lcf::win + lcf::log Sandbox (~ Console / F11 Fullscreen)")
         .setSizeRatio(0.6f, 0.6f);
-    if (smoke_mode) { main_opts.addFlags(win::WindowFlags::eHidden); }
-    auto main_win_exp = display.createWindow(main_opts);
-    if (not main_win_exp) { return 1; }
-    auto main_win = std::move(*main_win_exp);
+    if (smoke_mode) { main_window_options.addFlags(win::WindowFlags::eHidden); }
+    auto expected_main_window = display.createWindow(main_window_options);
+    if (not expected_main_window) { return 1; }
+    auto main_win = std::move(*expected_main_window);
 
     const auto main_snap = main_win.getStateSnapshot();
     auto main_renderer = lcf::console_sandbox::WindowRenderer::create(
@@ -176,6 +184,14 @@ int main(int argc, char ** argv)
     if (not main_renderer) { std::cerr << "Failed to initialize GPU renderer.\n"; return 1; }
 
     std::atomic<bool> running {true};
+    // Cooperative I/O service loop (identical to how lcf::async drives Console as a service).
+    std::thread console_service([&] {
+        while (not console.isStopRequested()) {
+            if (console.pump().isStopped()) { break; }
+            if (console.canWait()) { (void)console.waitUntil(); }
+        }
+        (void)console.pump();
+    });
     std::thread cli_thread([&] { run_app_cli_loop(running, &display); });
 
     win::Window detached_win {};
@@ -185,12 +201,12 @@ int main(int argc, char ** argv)
 
     const auto open_detached_console = [&] {
         if (detached_win) { return; }
-        win::WindowOptions det_opts;
-        det_opts.setTitle("lcf::console (Detached)").setLogicalSize({760u, 480u});
-        if (smoke_mode) { det_opts.addFlags(win::WindowFlags::eHidden); }
-        auto det_exp = display.createWindow(det_opts);
-        if (not det_exp) { return; }
-        detached_win = std::move(*det_exp);
+        win::WindowOptions detached_window_options;
+        detached_window_options.setTitle("lcf::console (Detached)").setLogicalSize({760u, 480u});
+        if (smoke_mode) { detached_window_options.addFlags(win::WindowFlags::eHidden); }
+        auto expected_detached_window = display.createWindow(detached_window_options);
+        if (not expected_detached_window) { return; }
+        detached_win = std::move(*expected_detached_window);
         const auto ds = detached_win.getStateSnapshot();
         detached_renderer = lcf::console_sandbox::WindowRenderer::create(
             detached_win.getNativeHandle(), ds.getPixelSize(), ds.getScale().getX());
@@ -226,6 +242,8 @@ int main(int argc, char ** argv)
         }
         (void)console.submitLine("/quit");
         cli_thread.join();
+        console.requestStop();
+        console_service.join();
         console.detachStandardStreams();
         std::cout << std::format("GUI smoke test succeeded (captured {} lines).\n", console.getLineCount());
         return 0;
@@ -281,13 +299,13 @@ int main(int argc, char ** argv)
                 ImGui::SetNextWindowPos(ImVec2(16.0f, 16.0f), ImGuiCond_FirstUseEver);
                 ImGui::Begin("App Host", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
                 ImGui::Text("F11: Toggle Borderless Fullscreen  |  ~: Toggle In-Window Console");
-                if (ImGui::Button("Log Info")) { llog::info("Button clicked from GUI host!"); llog::flush(); }
+                if (ImGui::Button("Log Info")) { log::info("Button clicked from GUI host!"); }
                 ImGui::SameLine();
-                if (ImGui::Button("Log Warn")) { llog::warn("Sample warning via lcf::log"); llog::flush(); }
+                if (ImGui::Button("Log Warn")) { log::warn("Sample warning via lcf::log"); }
                 ImGui::SameLine();
-                if (ImGui::Button("Log Error")) { llog::error("Sample error via lcf::log"); llog::flush(); }
+                if (ImGui::Button("Log Error")) { log::error("Sample error via lcf::log"); }
                 ImGui::SameLine();
-                if (ImGui::Button("std::cout")) { std::cout << "\x1b[35mDirect std::cout message!\x1b[0m\n" << std::flush; }
+                if (ImGui::Button("std::cout")) { std::cout << "\x1b[35mDirect std::cout message!\x1b[0m\n"; }
                 ImGui::SameLine();
                 if (ImGui::Button(detached_win ? "Dock Console" : "Pop Out Console")) { want_toggle_detach = true; }
                 ImGui::End();
@@ -339,7 +357,9 @@ int main(int argc, char ** argv)
     close_detached_console();
     main_renderer.reset();
     (void)main_win.destroy();
-    // Detaching closes the redirected stdin pipe write end, unblocking std::getline(std::cin, line) cleanly.
+    // Stop cooperative console service first, then detach stdin pipe to unblock std::getline cleanly.
+    console.requestStop();
+    if (console_service.joinable()) { console_service.join(); }
     console.detachStandardStreams();
     if (cli_thread.joinable()) { cli_thread.join(); }
     return 0;

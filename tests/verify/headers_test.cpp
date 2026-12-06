@@ -61,6 +61,7 @@ bool wait_for_condition(auto && pred, std::chrono::milliseconds timeout = std::c
 TEST(PublicApi, VersionConceptsColorPaletteAndOptions)
 {
     EXPECT_EQ(con::version(), 1);
+    static_assert(con::wakeable_c<con::Console>);
     static_assert(con::wakeable_c<CountingWakeable>);
     static_assert(std::is_aggregate_v<con::Rgb>);
     static_assert(std::is_aggregate_v<con::Color>);
@@ -72,11 +73,14 @@ TEST(PublicApi, VersionConceptsColorPaletteAndOptions)
     static_assert(con::Color::xterm_color_to_rgb(232u) == con::Rgb {8u, 8u, 8u});
     static_assert(con::Color::rgb(10u, 20u, 30u).resolveRgb({}) == con::Rgb {10u, 20u, 30u});
     static_assert(con::Color::default_color().resolveRgb({1u, 2u, 3u}) == con::Rgb {1u, 2u, 3u});
+    EXPECT_TRUE(con::StepReport::make_from_idle().isIdle());
+    EXPECT_EQ(con::StepReport::make_from_succeeded(3u).getCount(), 3u);
+    EXPECT_TRUE(con::StepReport::make_from_stopped().isStopped());
 
-    const con::ConsoleOptions opts {};
-    EXPECT_EQ(opts.getMaxLines(), con::config::k_default_max_lines);
-    EXPECT_GT(opts.getStorageRequirements().getSizeInBytes(), 0u);
-    EXPECT_EQ(opts.getStorageRequirements().getSizeInBytes(), con::Console::get_storage_requirements(opts).getSizeInBytes());
+    const con::ConsoleOptions console_options {};
+    EXPECT_EQ(console_options.getMaxLines(), con::config::k_default_max_lines);
+    EXPECT_GT(console_options.getStorageRequirements().getSizeInBytes(), 0u);
+    EXPECT_EQ(console_options.getStorageRequirements().getSizeInBytes(), con::Console::get_storage_requirements(console_options).getSizeInBytes());
 }
 
 TEST(Error, CustomErrorCategoryAndCodes)
@@ -93,18 +97,18 @@ TEST(Error, CustomErrorCategoryAndCodes)
 
 TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
 {
-    con::ConsoleOptions opts;
-    opts.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(8192).setHistoryCapacity(16).setMaxInputBytes(256);
+    con::ConsoleOptions console_options;
+    console_options.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(8192).setHistoryCapacity(16).setMaxInputBytes(256).setSubmittedQueueCapacity(16);
 
-    const auto req = opts.getStorageRequirements();
+    const auto req = console_options.getStorageRequirements();
     std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment() + 1024u);
     std::pmr::monotonic_buffer_resource mono {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     CountingResource counting {&mono};
-    opts.setMemoryResource(counting);
+    console_options.setMemoryResource(counting);
 
-    auto con_exp = con::Console::create(std::move(opts));
-    ASSERT_TRUE(con_exp.has_value()) << con_exp.error().message();
-    auto console = std::move(*con_exp);
+    auto expected_console = con::Console::create(std::move(console_options));
+    ASSERT_TRUE(expected_console.has_value()) << expected_console.error().message();
+    auto console = std::move(*expected_console);
     EXPECT_GT(counting.getAllocCount(), 0u);
     counting.resetCounters();
 
@@ -116,6 +120,10 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
     console.feedText("world");
     (void)console.feedKey(con::EditKey::eBackspace);
     (void)console.submitLine("status");
+    std::string popped;
+    popped.reserve(64);
+    EXPECT_TRUE(console.tryPopSubmittedLine(popped));
+    EXPECT_EQ(popped, "status");
     std::size_t visited = 0;
     console.visitLines(0, console.getLineCount(), [&](const con::StyledLine & line) {
         visited += line.getRuns().size();
@@ -126,14 +134,12 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
 
 TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
 {
-    auto con_exp = con::Console::create(con::ConsoleOptions {}.setMaxLines(32).setTextBufferBytes(4096));
-    ASSERT_TRUE(con_exp.has_value());
-    auto console = std::move(*con_exp);
+    auto expected_console = con::Console::create(con::ConsoleOptions {}.setMaxLines(32).setTextBufferBytes(4096));
+    ASSERT_TRUE(expected_console.has_value());
+    auto console = std::move(*expected_console);
 
-    // Split escape sequence across write calls.
     console.write("\x1b[1;38;2;12;34");
     console.write(";56mRGB\x1b[0m plain\n");
-    // In-place carriage return progress bar overwrite.
     console.write("Loading 10%\rLoading 50%\rLoading 100%\n");
 
     ASSERT_EQ(console.getLineCount(), 2u);
@@ -149,26 +155,26 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
     EXPECT_EQ(line0_styles[0].getForeground(), con::Color::rgb(12u, 34u, 56u));
     EXPECT_TRUE(line0_styles[1].getForeground().isDefault());
 
-    // CSI 2J clears buffer.
     console.write("\x1b[2Jafter-clear\n");
     ASSERT_EQ(console.getLineCount(), 1u);
     EXPECT_EQ(console.copyLineText(0), "after-clear");
 }
 
-TEST(LineEditor, Utf8NavigationHistoryAndCompletion)
+TEST(LineEditor, Utf8NavigationHistoryCompletionAndAsyncSubmittedQueue)
 {
-    auto con_exp = con::Console::create(con::ConsoleOptions {}.setHistoryCapacity(8));
-    ASSERT_TRUE(con_exp.has_value());
-    auto console = std::move(*con_exp);
+    CountingWakeable input_wake {};
+    auto expected_console = con::Console::create(con::ConsoleOptions {}.setHistoryCapacity(8).setInputWakeTarget(input_wake));
+    ASSERT_TRUE(expected_console.has_value());
+    auto console = std::move(*expected_console);
 
     console.setCompletionCallback([](std::string_view cur) -> std::string {
-        if (cur == "he") { return "help"; }
+        if (cur == "/he") { return "/help"; }
         return {};
     });
 
     console.feedText("a中😀b");
     (void)console.feedKey(con::EditKey::eLeft);
-    (void)console.feedKey(con::EditKey::eBackspace); // Removes 4-byte emoji cleanly.
+    (void)console.feedKey(con::EditKey::eBackspace);
     EXPECT_EQ(console.copyInputText(), "a中b");
 
     const auto submitted1 = console.feedKey(con::EditKey::eEnter);
@@ -176,39 +182,89 @@ TEST(LineEditor, Utf8NavigationHistoryAndCompletion)
     EXPECT_EQ(*submitted1, "a中b");
     EXPECT_EQ(console.copyInputText(), "");
 
-    console.feedText("he");
+    console.feedText("/he");
     (void)console.feedKey(con::EditKey::eTab);
-    EXPECT_EQ(console.copyInputText(), "help");
+    EXPECT_EQ(console.copyInputText(), "/help");
     const auto submitted2 = console.feedKey(con::EditKey::eEnter);
     ASSERT_TRUE(submitted2.has_value());
-    EXPECT_EQ(*submitted2, "help");
+    EXPECT_EQ(*submitted2, "/help");
     EXPECT_EQ(console.getHistoryCount(), 2u);
+    EXPECT_EQ(input_wake.m_wakes.load(), 2);
+    EXPECT_EQ(console.getPendingSubmittedLineCount(), 2u);
+
+    std::string popped;
+    ASSERT_TRUE(console.tryPopSubmittedLine(popped));
+    EXPECT_EQ(popped, "a中b");
+    ASSERT_TRUE(console.tryPopSubmittedLine(popped));
+    EXPECT_EQ(popped, "/help");
+    EXPECT_FALSE(console.tryPopSubmittedLine(popped));
 
     console.feedText("draft");
     (void)console.feedKey(con::EditKey::eUp);
-    EXPECT_EQ(console.copyInputText(), "help");
+    EXPECT_EQ(console.copyInputText(), "/help");
     (void)console.feedKey(con::EditKey::eUp);
     EXPECT_EQ(console.copyInputText(), "a中b");
     (void)console.feedKey(con::EditKey::eDown);
-    EXPECT_EQ(console.copyInputText(), "help");
+    EXPECT_EQ(console.copyInputText(), "/help");
     (void)console.feedKey(con::EditKey::eDown);
     EXPECT_EQ(console.copyInputText(), "draft");
 }
 
-TEST(IoRedirect, CapturesStdoutStderrAndInjectsStdinIntoStdCin)
+TEST(AsyncService, WaitUntilWakesImmediatelyOnWakeAndStop)
 {
-    CountingWakeable wakeable {};
-    con::ConsoleOptions opts;
-    opts.setMirrorToOriginalStreams(false)
+    auto expected_console = con::Console::create();
+    ASSERT_TRUE(expected_console.has_value());
+    auto console = std::move(*expected_console);
+
+    EXPECT_TRUE(console.driveOne().isIdle());
+    EXPECT_TRUE(console.canWait());
+
+    std::atomic<bool> entered_wait {false};
+    std::atomic<bool> woke_quickly {false};
+    std::thread service_thread([&] {
+        const auto start = con::Console::clock_t::now();
+        entered_wait.store(true, std::memory_order_release);
+        (void)console.waitUntil(start + std::chrono::seconds(5));
+        woke_quickly.store(con::Console::clock_t::now() - start < std::chrono::milliseconds(1000), std::memory_order_release);
+    });
+
+    while (not entered_wait.load(std::memory_order_acquire)) { std::this_thread::yield(); }
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    console.wake();
+    service_thread.join();
+    EXPECT_TRUE(woke_quickly.load(std::memory_order_acquire));
+
+    console.requestStop();
+    EXPECT_TRUE(console.isStopRequested());
+    EXPECT_FALSE(console.canWait());
+    EXPECT_TRUE(console.pump().isStopped());
+}
+
+TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
+{
+    CountingWakeable output_wake {};
+    con::ConsoleOptions console_options;
+    console_options.setMirrorToOriginalStreams(false)
         .setForwardOriginalStdin(false)
-        .setWakeTarget(wakeable);
-    auto con_exp = con::Console::create(std::move(opts));
-    ASSERT_TRUE(con_exp.has_value());
-    auto console = std::move(*con_exp);
+        .setWakeTarget(output_wake);
+    auto expected_console = con::Console::create(std::move(console_options));
+    ASSERT_TRUE(expected_console.has_value());
+    auto console = std::move(*expected_console);
 
     ASSERT_FALSE(static_cast<bool>(console.attachStandardStreams(true, true, true)));
     EXPECT_TRUE(console.isStandardStreamsAttached());
     EXPECT_EQ(console.attachStandardStreams(true, true, true), con::errc::already_attached);
+
+    // No explicit std::flush needed: attachStandardStreams configures unbuffered stdout/stderr.
+    std::cout << "stdout-banner\n";
+    std::cerr << "stderr-notice\n";
+
+    // Wait via platform waitUntil/pump with ZERO background console threads.
+    ASSERT_TRUE(wait_for_condition([&] {
+        (void)console.pump();
+        return console.getLineCount() >= 2u;
+    }));
+    EXPECT_GT(output_wake.m_wakes.load(), 0);
 
     std::string received_from_cin;
     std::atomic<bool> reader_done {false};
@@ -216,26 +272,26 @@ TEST(IoRedirect, CapturesStdoutStderrAndInjectsStdinIntoStdCin)
         std::string line;
         if (std::getline(std::cin, line)) {
             received_from_cin = line;
-            std::cout << "\x1b[32mCLI got: " << line << "\x1b[0m\n" << std::flush;
+            std::cout << "\x1b[32mCLI got: " << line << "\x1b[0m\n";
         }
         reader_done.store(true, std::memory_order_release);
     });
 
-    std::cout << "stdout-banner\n" << std::flush;
-    std::cerr << "stderr-notice\n" << std::flush;
-    ASSERT_FALSE(static_cast<bool>(console.submitLine("ping 42")));
-
-    ASSERT_TRUE(wait_for_condition([&] { return reader_done.load(std::memory_order_acquire); }));
+    ASSERT_FALSE(static_cast<bool>(console.submitLine("/ping 42")));
+    ASSERT_TRUE(wait_for_condition([&] {
+        (void)console.pump();
+        return reader_done.load(std::memory_order_acquire);
+    }));
     cli_thread.join();
-    EXPECT_EQ(received_from_cin, "ping 42");
+    EXPECT_EQ(received_from_cin, "/ping 42");
 
     ASSERT_TRUE(wait_for_condition([&] {
+        (void)console.pump();
         for (std::size_t i = 0; i < console.getLineCount(); ++i) {
-            if (console.copyLineText(i) == "CLI got: ping 42") { return true; }
+            if (console.copyLineText(i) == "CLI got: /ping 42") { return true; }
         }
         return false;
     }));
-    EXPECT_GT(wakeable.m_wakes.load(), 0);
 
     bool saw_stdout = false;
     bool saw_stderr = false;
@@ -245,7 +301,7 @@ TEST(IoRedirect, CapturesStdoutStderrAndInjectsStdinIntoStdCin)
         for (const auto & r : line.getRuns()) { full.append(r.getText()); }
         if (full == "stdout-banner" and line.getStream() == con::StreamKind::eStdout) { saw_stdout = true; }
         if (full == "stderr-notice" and line.getStream() == con::StreamKind::eStderr) { saw_stderr = true; }
-        if (full == "> ping 42" and line.getStream() == con::StreamKind::eInputEcho) { saw_echo = true; }
+        if (full == "> /ping 42" and line.getStream() == con::StreamKind::eInputEcho) { saw_echo = true; }
     });
     EXPECT_TRUE(saw_stdout);
     EXPECT_TRUE(saw_stderr);
@@ -255,20 +311,29 @@ TEST(IoRedirect, CapturesStdoutStderrAndInjectsStdinIntoStdCin)
     EXPECT_FALSE(console.isStandardStreamsAttached());
 }
 
-TEST(IoRedirect, HighVolumeStdoutFloodNoDeadlock)
+TEST(IoRedirect, CooperativeServiceThreadDrainsHighVolumeFloodNoDeadlock)
 {
-    con::ConsoleOptions opts;
-    opts.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(16384).setMirrorToOriginalStreams(false).setForwardOriginalStdin(false);
-    auto con_exp = con::Console::create(std::move(opts));
-    ASSERT_TRUE(con_exp.has_value());
-    auto console = std::move(*con_exp);
+    con::ConsoleOptions console_options;
+    console_options.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(16384).setMirrorToOriginalStreams(false).setForwardOriginalStdin(false);
+    auto expected_console = con::Console::create(std::move(console_options));
+    ASSERT_TRUE(expected_console.has_value());
+    auto console = std::move(*expected_console);
     ASSERT_FALSE(static_cast<bool>(console.attachStandardStreams(false, true, false)));
 
-    // Blast >256 KiB through stdout (far larger than OS pipe buffer) without rendering.
+    // Simulate an async I/O service thread driving Console cooperatively via pump() + waitUntil().
+    std::thread service_thread([&] {
+        while (not console.isStopRequested()) {
+            const auto report = console.pump();
+            if (report.isStopped()) { break; }
+            if (console.canWait()) { (void)console.waitUntil(); }
+        }
+        (void)console.pump();
+    });
+
     for (int i = 0; i < 4000; ++i) {
         std::cout << std::format("flood-line-{:04d} payload-0123456789abcdef0123456789abcdef\n", i);
     }
-    std::cout << "flood-sentinel-end\n" << std::flush;
+    std::cout << "flood-sentinel-end\n";
 
     ASSERT_TRUE(wait_for_condition([&] {
         const std::size_t n = console.getLineCount();
@@ -276,5 +341,7 @@ TEST(IoRedirect, HighVolumeStdoutFloodNoDeadlock)
     }, std::chrono::milliseconds(3000)));
     EXPECT_LE(console.getLineCount(), 64u);
 
+    console.requestStop();
+    service_thread.join();
     console.detachStandardStreams();
 }

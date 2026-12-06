@@ -37,6 +37,14 @@ enum class TextStyleFlags : std::uint8_t
 template <>
 inline constexpr bool is_enum_flags_v<TextStyleFlags> = true;
 
+enum class StepStatus : std::uint8_t
+{
+    eIdle = 0,
+    eSucceeded,
+    eStopped,
+    eFailed,
+};
+
 enum class EditKey : std::uint8_t
 {
     eBackspace = 0,

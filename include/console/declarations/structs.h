@@ -3,12 +3,14 @@
 #include <console/config/macros.h>
 #include <console/declarations/enums.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <system_error>
 
 LCF_CONSOLE_EXPORT
 namespace lcf::console {
@@ -119,11 +121,61 @@ struct InputStateView
 
 struct StorageRequirements
 {
+    template <typename Value>
+    static constexpr StorageRequirements for_type(std::size_t count = 1) noexcept
+    { return count ? StorageRequirements {sizeof(Value) * count, alignof(Value)} : StorageRequirements {}; }
+
+    constexpr StorageRequirements & operator+=(StorageRequirements right) noexcept
+    {
+        if (right.m_size_bytes == 0) { return *this; }
+        const std::size_t alignment = right.m_alignment;
+        const std::size_t padding = (alignment - m_size_bytes % alignment) % alignment;
+        m_size_bytes += padding + right.m_size_bytes;
+        m_alignment = std::max(m_alignment, alignment);
+        return *this;
+    }
+
     constexpr std::size_t getSizeInBytes() const noexcept { return m_size_bytes; }
     constexpr std::size_t getAlignment() const noexcept { return m_alignment; }
+    constexpr bool isEmpty() const noexcept { return m_size_bytes == 0; }
+    constexpr bool operator==(const StorageRequirements &) const noexcept = default;
 
     std::size_t m_size_bytes = 0;
-    std::size_t m_alignment = alignof(std::max_align_t);
+    std::size_t m_alignment = 1;
+};
+
+constexpr StorageRequirements operator+(StorageRequirements left, StorageRequirements right) noexcept { return left += right; }
+
+class StepReport
+{
+public:
+    ~StepReport() noexcept = default;
+    StepReport() noexcept = default;
+    StepReport(const StepReport &) noexcept = default;
+    StepReport(StepReport &&) noexcept = default;
+    StepReport & operator=(const StepReport &) noexcept = default;
+    StepReport & operator=(StepReport &&) noexcept = default;
+public:
+    static constexpr StepReport make_from_idle() noexcept { return {}; }
+    static constexpr StepReport make_from_succeeded(std::uint64_t count = 1) noexcept { return {StepStatus::eSucceeded, count, {}}; }
+    static constexpr StepReport make_from_stopped(std::uint64_t count = 0) noexcept { return {StepStatus::eStopped, count, {}}; }
+    static StepReport make_from_error_code(std::error_code ec, std::uint64_t count = 0) noexcept
+    { return {ec ? StepStatus::eFailed : (count ? StepStatus::eSucceeded : StepStatus::eIdle), count, ec}; }
+public:
+    constexpr StepStatus getStatus() const noexcept { return m_status; }
+    constexpr bool isIdle() const noexcept { return m_status == StepStatus::eIdle; }
+    constexpr bool isSucceeded() const noexcept { return m_status == StepStatus::eSucceeded; }
+    constexpr bool isStopped() const noexcept { return m_status == StepStatus::eStopped; }
+    constexpr bool isFailed() const noexcept { return m_status == StepStatus::eFailed; }
+    constexpr std::uint64_t getCount() const noexcept { return m_count; }
+    std::error_code getErrorCode() const noexcept { return m_error_code; }
+private:
+    constexpr StepReport(StepStatus status, std::uint64_t count, std::error_code ec) noexcept :
+        m_status(status), m_count(count), m_error_code(ec) {}
+private:
+    StepStatus m_status = StepStatus::eIdle;
+    std::uint64_t m_count = 0;
+    std::error_code m_error_code {};
 };
 
 } // namespace lcf::console

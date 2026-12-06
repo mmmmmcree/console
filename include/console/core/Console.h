@@ -9,6 +9,7 @@
 #include <console/options.h>
 #include <console/utils/AnyWakeableRef.h>
 
+#include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -24,9 +25,13 @@
 LCF_CONSOLE_EXPORT
 namespace lcf::console {
 
+// Zero-thread cooperative console service.
+// When standard streams are attached, drive driveOne()/pump()/waitUntil() from an I/O service
+// thread distinct from heavy stdout/stderr writers so OS pipe buffers stay drained.
 class Console
 {
 public:
+    using clock_t = std::chrono::steady_clock;
     using completion_callback_t = std::function<std::string(std::string_view)>;
     using line_callback_t = std::function<void(std::string_view)>;
 public:
@@ -51,7 +56,19 @@ public:
     LCF_CONSOLE_API void setMirrorToOriginalStreams(bool enabled) noexcept;
     LCF_CONSOLE_API bool mirrorsToOriginalStreams() const noexcept;
 
+    LCF_CONSOLE_API StepReport driveOne() noexcept;
+    LCF_CONSOLE_API StepReport pump(std::size_t max_count = 0) noexcept;
+    LCF_CONSOLE_API std::error_code waitUntil(clock_t::time_point deadline = clock_t::time_point::max()) noexcept;
+    LCF_CONSOLE_API bool canWait() const noexcept;
+    LCF_CONSOLE_API bool hasPending() const noexcept;
+    LCF_CONSOLE_API void wake() noexcept;
+    LCF_CONSOLE_API void requestStop() noexcept;
+    LCF_CONSOLE_API bool isStopRequested() const noexcept;
+
     LCF_CONSOLE_API std::error_code submitLine(std::string_view utf8_line) noexcept;
+    LCF_CONSOLE_API bool tryPopSubmittedLine(std::string & out) noexcept;
+    LCF_CONSOLE_API bool hasPendingSubmittedLines() const noexcept;
+    LCF_CONSOLE_API std::size_t getPendingSubmittedLineCount() const noexcept;
     LCF_CONSOLE_API std::error_code writeStdinBytes(std::string_view utf8_bytes) noexcept;
     LCF_CONSOLE_API void feedText(std::string_view utf8_text) noexcept;
     LCF_CONSOLE_API std::optional<std::string> feedKey(EditKey key) noexcept;
@@ -62,6 +79,10 @@ public:
     template <wakeable_c Target>
     requires (not std::same_as<std::remove_cv_t<Target>, AnyWakeableRef>) and (not std::is_const_v<Target>)
     void setWakeTarget(Target & wake_target) noexcept { this->setWakeTarget(AnyWakeableRef {wake_target}); }
+    LCF_CONSOLE_API void setInputWakeTarget(AnyWakeableRef wake_target) noexcept;
+    template <wakeable_c Target>
+    requires (not std::same_as<std::remove_cv_t<Target>, AnyWakeableRef>) and (not std::is_const_v<Target>)
+    void setInputWakeTarget(Target & wake_target) noexcept { this->setInputWakeTarget(AnyWakeableRef {wake_target}); }
     LCF_CONSOLE_API void setCompletionCallback(completion_callback_t callback) noexcept;
     LCF_CONSOLE_API void setLineCallback(line_callback_t callback) noexcept;
 
