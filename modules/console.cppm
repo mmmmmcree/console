@@ -1,0 +1,58 @@
+module;
+
+#include <console/console.h>
+
+export module lcf.console;
+
+export namespace lcf::console {
+
+using lcf::console::version;
+
+namespace config {
+using lcf::console::config::k_default_max_lines;
+using lcf::console::config::k_default_text_buffer_bytes;
+using lcf::console::config::k_default_max_runs;
+using lcf::console::config::k_default_history_capacity;
+using lcf::console::config::k_default_max_input_bytes;
+using lcf::console::config::k_default_echo_submitted_input;
+using lcf::console::config::k_default_mirror_to_original_streams;
+using lcf::console::config::k_default_forward_original_stdin;
+using lcf::console::config::k_default_input_prompt;
+} // namespace config
+
+using lcf::console::is_enum_flags_v;
+using lcf::console::enum_flags_c;
+using lcf::console::operator|;
+using lcf::console::operator&;
+using lcf::console::operator^;
+using lcf::console::operator~;
+using lcf::console::operator|=;
+using lcf::console::operator&=;
+using lcf::console::operator^=;
+using lcf::console::has_flags;
+using lcf::console::has_any_flags;
+
+using lcf::console::wakeable_c;
+using lcf::console::AnyWakeableRef;
+
+using lcf::console::errc;
+using lcf::console::console_category;
+using lcf::console::make_error_code;
+
+using lcf::console::StreamKind;
+using lcf::console::ColorKind;
+using lcf::console::TextStyleFlags;
+using lcf::console::EditKey;
+
+using lcf::console::Rgb;
+using lcf::console::Color;
+using lcf::console::TextStyle;
+using lcf::console::StyledRun;
+using lcf::console::StyledLine;
+using lcf::console::InputStateView;
+using lcf::console::StorageRequirements;
+
+using lcf::console::ConsoleOptions;
+using lcf::console::Console;
+
+} // namespace lcf::console
