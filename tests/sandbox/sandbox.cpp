@@ -31,13 +31,13 @@ namespace stdr = std::ranges;
 
 namespace {
 
-constexpr std::array<std::string_view, 8> k_commands {
-    "help", "log", "cout", "cerr", "colors", "progress", "clear", "quit",
+constexpr std::array<std::string_view, 9> k_commands {
+    "/help", "/log", "/cout", "/cerr", "/colors", "/progress", "/clear", "/quit", "/exit",
 };
 
 std::string complete_command(std::string_view prefix)
 {
-    if (prefix.empty()) { return {}; }
+    if (prefix.empty() or prefix.front() != '/') { return {}; }
     for (const auto cmd : k_commands) {
         if (cmd.starts_with(prefix)) { return std::string {cmd}; }
     }
@@ -47,7 +47,7 @@ std::string complete_command(std::string_view prefix)
 // Application CLI loop: uses standard std::cin / std::cout / std::cerr and lcf::log directly!
 void run_app_cli_loop(std::atomic<bool> & running, win::Display * wake_display_p)
 {
-    std::cout << "lcf::console sandbox ready. Type 'help' for commands.\n" << std::flush;
+    std::cout << "lcf::console sandbox ready. Type '/help' for slash commands.\n" << std::flush;
     llog::info("Logger connected via stdout (zero direct dependency on lcf::console).");
     llog::flush();
 
@@ -56,41 +56,45 @@ void run_app_cli_loop(std::atomic<bool> & running, win::Display * wake_display_p
         if (not line.empty() and line.back() == '\r') { line.pop_back(); }
         const std::string_view sv {line};
         if (sv.empty()) { continue; }
-        if (sv == "help") {
+        if (sv.front() != '/') {
+            std::cout << std::format("[stdin] {}\n", sv) << std::flush;
+            continue;
+        }
+        if (sv == "/help") {
             std::cout
-                << "\x1b[1;36mAvailable CLI commands (read from std::cin):\x1b[0m\n"
-                << "  help                 Show this help\n"
-                << "  log <lvl> <msg>      Log via lcf::log (trace/debug/info/warn/error)\n"
-                << "  cout <text>          Print via std::cout\n"
-                << "  cerr <text>          Print via std::cerr\n"
-                << "  colors               Demo ANSI 16-color and 24-bit TrueColor\n"
-                << "  progress             Demo in-place \\r progress bar\n"
-                << "  clear                Clear console screen (ESC[2J)\n"
-                << "  quit / exit          Exit application\n"
+                << "\x1b[1;36mAvailable slash commands (read from std::cin):\x1b[0m\n"
+                << "  /help                 Show this help\n"
+                << "  /log <lvl> <msg>      Log via lcf::log (trace/debug/info/warn/error)\n"
+                << "  /cout <text>          Print via std::cout\n"
+                << "  /cerr <text>          Print via std::cerr\n"
+                << "  /colors               Demo ANSI 16-color and 24-bit TrueColor\n"
+                << "  /progress             Demo in-place \\r progress bar\n"
+                << "  /clear                Clear console screen (ESC[2J)\n"
+                << "  /quit, /exit          Exit application\n"
                 << std::flush;
-        } else if (sv == "quit" or sv == "exit") {
+        } else if (sv == "/quit" or sv == "/exit") {
             llog::info("Shutdown requested from CLI.");
             llog::flush();
             running.store(false, std::memory_order_release);
             if (wake_display_p) { wake_display_p->wake(); }
             break;
-        } else if (sv == "clear") {
+        } else if (sv == "/clear") {
             std::cout << "\x1b[2J" << std::flush;
-        } else if (sv == "colors") {
+        } else if (sv == "/colors") {
             std::cout << "\x1b[31mRed \x1b[32mGreen \x1b[33mYellow \x1b[34mBlue \x1b[35mMagenta \x1b[36mCyan\x1b[0m\n";
             std::cout << "\x1b[38;2;255;120;80mTrueColor \x1b[38;2;120;230;160mRGB \x1b[38;2;110;180;255mGradient\x1b[0m\n" << std::flush;
-        } else if (sv == "progress") {
+        } else if (sv == "/progress") {
             for (int pct = 0; pct <= 100; pct += 10) {
                 std::cout << std::format("\r\x1b[33mWorking: [{:<10}] {:3d}%\x1b[0m", std::string(static_cast<std::size_t>(pct / 10), '#'), pct) << std::flush;
                 std::this_thread::sleep_for(std::chrono::milliseconds(40));
             }
             std::cout << "\n\x1b[32mDone!\x1b[0m\n" << std::flush;
-        } else if (sv.starts_with("cout ")) {
-            std::cout << sv.substr(5) << '\n' << std::flush;
-        } else if (sv.starts_with("cerr ")) {
-            std::cerr << sv.substr(5) << '\n' << std::flush;
-        } else if (sv.starts_with("log ")) {
-            const std::string_view rest = sv.substr(4);
+        } else if (sv.starts_with("/cout ")) {
+            std::cout << sv.substr(6) << '\n' << std::flush;
+        } else if (sv.starts_with("/cerr ")) {
+            std::cerr << sv.substr(6) << '\n' << std::flush;
+        } else if (sv.starts_with("/log ")) {
+            const std::string_view rest = sv.substr(5);
             const std::size_t sp = rest.find(' ');
             const std::string_view lvl = (sp == std::string_view::npos) ? std::string_view {"info"} : rest.substr(0, sp);
             const std::string_view msg = (sp == std::string_view::npos) ? rest : rest.substr(sp + 1);
@@ -101,7 +105,7 @@ void run_app_cli_loop(std::atomic<bool> & running, win::Display * wake_display_p
             else { llog::info("{}", msg); }
             llog::flush();
         } else {
-            std::cout << std::format("Unknown command '{}'. Type 'help'.\n", sv) << std::flush;
+            std::cout << std::format("Unknown command '{}'. Type '/help'.\n", sv) << std::flush;
         }
     }
 }
@@ -132,8 +136,8 @@ int main(int argc, char ** argv)
             console.setCompletionCallback(&complete_command);
             if (console.attachStandardStreams(true, true, true)) { return 1; }
             std::thread cli([&] { run_app_cli_loop(running, nullptr); });
-            (void)console.submitLine("log info smoke-cli");
-            (void)console.submitLine("quit");
+            (void)console.submitLine("/log info smoke-cli");
+            (void)console.submitLine("/quit");
             cli.join();
             console.detachStandardStreams();
             std::cout << "CLI smoke test succeeded.\n";
@@ -200,8 +204,8 @@ int main(int argc, char ** argv)
     };
 
     if (smoke_mode) {
-        (void)console.submitLine("log info gui-smoke-hello");
-        (void)console.submitLine("colors");
+        (void)console.submitLine("/log info gui-smoke-hello");
+        (void)console.submitLine("/colors");
         open_detached_console();
         if (detached_renderer) {
             lcf::console_sandbox::begin_imgui_window_frame(detached_renderer->getImGuiContext(), detached_win.getStateSnapshot(), 1.0f / 60.0f);
@@ -220,7 +224,7 @@ int main(int argc, char ** argv)
             ImGui::End();
             main_renderer->endFrame();
         }
-        (void)console.submitLine("quit");
+        (void)console.submitLine("/quit");
         cli_thread.join();
         console.detachStandardStreams();
         std::cout << std::format("GUI smoke test succeeded (captured {} lines).\n", console.getLineCount());

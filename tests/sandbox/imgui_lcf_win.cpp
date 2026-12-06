@@ -172,6 +172,9 @@ void init_imgui_style_and_fonts(ImGuiIO & io, float dpi_scale)
 #elif defined(__APPLE__)
     const char * mono_path = "/System/Library/Fonts/Menlo.ttc";
     const char * cjk_path = "/System/Library/Fonts/PingFang.ttc";
+#elif defined(__linux__)
+    const char * mono_path = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf";
+    const char * cjk_path = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc";
 #else
     const char * mono_path = nullptr;
     const char * cjk_path = nullptr;

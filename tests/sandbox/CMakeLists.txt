@@ -1,9 +1,6 @@
 include(FetchContent)
 
-set(sandbox_has_gui OFF)
-if(WIN32 OR APPLE)
-    set(sandbox_has_gui ON)
-endif()
+set(sandbox_has_gui ON)
 
 block()
     set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
@@ -49,6 +46,8 @@ if(sandbox_has_gui)
         list(APPEND imgui_sources "${imgui_SOURCE_DIR}/backends/imgui_impl_dx11.cpp")
     elseif(APPLE)
         list(APPEND imgui_sources "${imgui_SOURCE_DIR}/backends/imgui_impl_metal.mm")
+    elseif(UNIX)
+        list(APPEND imgui_sources "${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp")
     endif()
 
     add_library(console_sandbox_imgui STATIC ${imgui_sources})
@@ -70,6 +69,8 @@ if(sandbox_has_gui)
             "-framework QuartzCore"
             "-framework Cocoa"
         )
+    elseif(UNIX)
+        target_link_libraries(console_sandbox_imgui PUBLIC ${CMAKE_DL_LIBS})
     endif()
 
     list(APPEND sandbox_extra_libs console_sandbox_imgui)
@@ -81,6 +82,8 @@ if(sandbox_has_gui)
         list(APPEND sandbox_sources renderer_dx11.cpp)
     elseif(APPLE)
         list(APPEND sandbox_sources renderer_metal.mm)
+    elseif(UNIX)
+        list(APPEND sandbox_sources renderer_opengl.cpp)
     endif()
 endif()
 

@@ -161,7 +161,7 @@ ConsoleWidgetActions ConsoleWidget::draw(con::Console & console, bool is_detache
         ImGuiInputTextFlags_CallbackCompletion |
         ImGuiInputTextFlags_CallbackHistory;
     const bool submitted = ImGui::InputTextWithHint(
-        "##cmd_input", "Type CLI command (help, log, colors, progress, clear, quit)...",
+        "##cmd_input", "Type message or /help, /log, /colors, /progress, /clear, /quit...",
         m_input_buf.data(), m_input_buf.size(), k_input_flags, &ConsoleWidget::input_text_callback, this);
     ImGui::SameLine();
     const bool send_clicked = ImGui::Button("Send", ImVec2(-1.0f, 0.0f));
