@@ -74,7 +74,7 @@ ConsoleWidgetActions ConsoleWidget::draw(con::Console & console, bool is_detache
     ImGui::SameLine();
     ImGui::Checkbox("Auto-scroll", &m_auto_scroll);
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(160.0f);
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
     ImGui::InputTextWithHint("##filter", "Filter...", m_filter_buf.data(), m_filter_buf.size());
     ImGui::SameLine();
     if (ImGui::Button(is_detached ? "Dock In Window" : "Pop Out Window")) {
@@ -146,11 +146,16 @@ ConsoleWidgetActions ConsoleWidget::draw(con::Console & console, bool is_detache
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(ImVec4(0.38f, 0.84f, 0.84f, 1.0f), ">");
     ImGui::SameLine();
+    if (not ImGui::GetIO().WantTextInput and ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)
+        and (ImGui::IsKeyPressed(ImGuiKey_Slash) or ImGui::IsKeyPressed(ImGuiKey_Enter))) {
+        m_focus_input_next = true;
+    }
     if (m_focus_input_next) {
         ImGui::SetKeyboardFocusHere();
         m_focus_input_next = false;
     }
-    ImGui::SetNextItemWidth(-70.0f);
+    const float send_w = ImGui::CalcTextSize("Send").x + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x;
+    ImGui::SetNextItemWidth(-send_w);
     constexpr ImGuiInputTextFlags k_input_flags =
         ImGuiInputTextFlags_EnterReturnsTrue |
         ImGuiInputTextFlags_CallbackCompletion |

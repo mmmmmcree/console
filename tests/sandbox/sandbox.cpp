@@ -289,9 +289,11 @@ int main(int argc, char ** argv)
                 ImGui::End();
 
                 if (not detached_win and show_overlay_console) {
-                    const auto [lw, lh] = cur_main_snap.getLogicalSize();
-                    ImGui::SetNextWindowPos(ImVec2(16.0f, 110.0f), ImGuiCond_FirstUseEver);
-                    ImGui::SetNextWindowSize(ImVec2(std::max(320.0f, static_cast<float>(lw) - 32.0f), std::max(240.0f, static_cast<float>(lh) - 130.0f)), ImGuiCond_FirstUseEver);
+                    const ImVec2 disp_sz = ImGui::GetIO().DisplaySize;
+                    const float pad = 16.0f;
+                    const float top_y = std::min(disp_sz.y * 0.25f, 130.0f * std::max(1.0f, cur_main_snap.getScale().getX()));
+                    ImGui::SetNextWindowPos(ImVec2(pad, top_y), ImGuiCond_FirstUseEver);
+                    ImGui::SetNextWindowSize(ImVec2(std::max(320.0f, disp_sz.x - pad * 2.0f), std::max(240.0f, disp_sz.y - top_y - pad)), ImGuiCond_FirstUseEver);
                     if (ImGui::Begin("Console (In-Window)")) {
                         const auto acts = console_widget.draw(console, false);
                         if (acts.m_request_toggle_detach) { want_toggle_detach = true; }
@@ -308,9 +310,9 @@ int main(int argc, char ** argv)
             if (not det_snap.isMinimized() and not det_snap.getPixelSize().isEmpty()) {
                 lcf::console_sandbox::begin_imgui_window_frame(detached_renderer->getImGuiContext(), det_snap, dt);
                 if (detached_renderer->beginFrame(0.07f, 0.08f, 0.10f)) {
-                    const auto [lw, lh] = det_snap.getLogicalSize();
+                    const ImVec2 disp_sz = ImGui::GetIO().DisplaySize;
                     ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
-                    ImGui::SetNextWindowSize(ImVec2(static_cast<float>(lw), static_cast<float>(lh)));
+                    ImGui::SetNextWindowSize(disp_sz);
                     constexpr ImGuiWindowFlags k_fill =
                         ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse;

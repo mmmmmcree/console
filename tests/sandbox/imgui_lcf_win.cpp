@@ -160,7 +160,11 @@ void init_imgui_style_and_fonts(ImGuiIO & io, float dpi_scale)
     style.Colors[ImGuiCol_WindowBg] = ImVec4(0.09f, 0.10f, 0.12f, 0.94f);
     style.Colors[ImGuiCol_ChildBg] = ImVec4(0.07f, 0.08f, 0.10f, 1.00f);
 
-    const float font_px = std::round(16.0f * std::max(1.0f, dpi_scale));
+    const float scale = std::max(1.0f, dpi_scale);
+    const float font_px = std::round(16.0f * scale);
+#if defined(_WIN32)
+    style.ScaleAllSizes(scale);
+#endif
     bool loaded = false;
 #if defined(_WIN32)
     const char * mono_path = "C:/Windows/Fonts/consola.ttf";
@@ -183,38 +187,36 @@ void init_imgui_style_and_fonts(ImGuiIO & io, float dpi_scale)
         }
     }
     if (not loaded) { io.Fonts->AddFontDefault(); }
-    io.FontGlobalScale = 1.0f / std::max(1.0f, dpi_scale);
+#if defined(_WIN32)
+    io.FontGlobalScale = 1.0f;
+#else
+    io.FontGlobalScale = 1.0f / scale;
+#endif
 }
 
 void feed_window_event_to_imgui(ImGuiContext * ctx, const win::Event & ev, float dpi_scale)
 {
+    (void)dpi_scale;
     if (not ctx) { return; }
     ImGui::SetCurrentContext(ctx);
     ImGuiIO & io = ImGui::GetIO();
-    const float inv_scale =
-#if defined(_WIN32)
-        (dpi_scale > 0.0f ? (1.0f / dpi_scale) : 1.0f);
-#else
-        1.0f;
-    (void)dpi_scale;
-#endif
 
     std::visit([&](const auto & payload) {
         using T = std::decay_t<decltype(payload)>;
         if constexpr (std::is_same_v<T, win::PointerMoveEvent>) {
-            io.AddMousePosEvent(payload.getX() * inv_scale, payload.getY() * inv_scale);
+            io.AddMousePosEvent(payload.getX(), payload.getY());
         } else if constexpr (std::is_same_v<T, win::PointerLeaveEvent>) {
             io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
         } else if constexpr (std::is_same_v<T, win::MouseButtonPressedEvent>) {
             sync_mods(io, payload.getMods());
             if (const int btn = to_imgui_mouse_button(payload.getButton()); btn >= 0) {
-                io.AddMousePosEvent(payload.getX() * inv_scale, payload.getY() * inv_scale);
+                io.AddMousePosEvent(payload.getX(), payload.getY());
                 io.AddMouseButtonEvent(btn, true);
             }
         } else if constexpr (std::is_same_v<T, win::MouseButtonReleasedEvent>) {
             sync_mods(io, payload.getMods());
             if (const int btn = to_imgui_mouse_button(payload.getButton()); btn >= 0) {
-                io.AddMousePosEvent(payload.getX() * inv_scale, payload.getY() * inv_scale);
+                io.AddMousePosEvent(payload.getX(), payload.getY());
                 io.AddMouseButtonEvent(btn, false);
             }
         } else if constexpr (std::is_same_v<T, win::MouseScrollEvent>) {
@@ -248,12 +250,18 @@ void begin_imgui_window_frame(ImGuiContext * ctx, const win::WindowStateSnapshot
     if (not ctx) { return; }
     ImGui::SetCurrentContext(ctx);
     ImGuiIO & io = ImGui::GetIO();
-    const auto [lw, lh] = snap.getLogicalSize();
     const auto [pw, ph] = snap.getPixelSize();
+#if defined(_WIN32)
+    // ImGui DX11 renders directly in pixel space (viewport = DisplaySize, ignoring FramebufferScale).
+    io.DisplaySize = ImVec2(static_cast<float>(std::max(1u, pw)), static_cast<float>(std::max(1u, ph)));
+    io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+#else
+    const auto [lw, lh] = snap.getLogicalSize();
     io.DisplaySize = ImVec2(static_cast<float>(std::max(1u, lw)), static_cast<float>(std::max(1u, lh)));
     io.DisplayFramebufferScale = ImVec2(
         lw > 0u ? static_cast<float>(pw) / static_cast<float>(lw) : 1.0f,
         lh > 0u ? static_cast<float>(ph) / static_cast<float>(lh) : 1.0f);
+#endif
     io.DeltaTime = std::clamp(delta_seconds, 1.0f / 240.0f, 0.1f);
 }
 
