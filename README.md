@@ -17,7 +17,7 @@ cmake --preset clang -DLCF_CONSOLE_USE_MODULES=ON
 cmake --build build/clang --config Debug
 ```
 
-`tests/sandbox` is an isolated deferred subproject demonstrating `lcf::console` + `lcf::win` + `lcf::log` + Dear ImGui (Direct3D 11 on Windows, Metal on macOS, headless CLI on Linux):
+`tests/sandbox` registers the top-level `console_sandbox` executable demonstrating `lcf::console` + `lcf::win` + `lcf::log` + Dear ImGui (Direct3D 11 on Windows, Metal on macOS, headless CLI on Linux):
 - `--cli`: pure terminal CLI mode (no window)
 - `--smoke`: headless automated verification (in-window + detached window + `std::cin`/`std::cout`/`lcf::log`)
 - Default GUI mode: `F11` toggles borderless fullscreen, `` ` `` / `Ctrl+`` ` `` toggles the in-window console overlay, and **Pop Out / Dock** moves the live console between the main window and a second OS window.

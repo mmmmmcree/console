@@ -1,36 +1,32 @@
-if(NOT ${lib_option_prefix}_TESTS_IN_MAIN_BUILD)
-    include("${lib_root}/tests/cmake/deferred_tests.cmake")
-    lcf_defer_test(sandbox SANDBOX)
-    return()
-endif()
-
 include(FetchContent)
 
 set(sandbox_has_gui OFF)
 if(WIN32 OR APPLE)
     set(sandbox_has_gui ON)
 endif()
-if(APPLE)
-    enable_language(OBJCXX)
-endif()
 
 block()
+    set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
     set(BUILD_SHARED_LIBS OFF)
     set(LCF_LOG_BUILD_TESTS OFF)
     set(LCF_LOG_INSTALL OFF)
     set(LCF_LOG_USE_MODULES OFF)
-    FetchContent_Declare(log
-        GIT_REPOSITORY https://github.com/mmmmmcree/log.git
-        GIT_TAG main)
-    FetchContent_MakeAvailable(log)
+    if(NOT TARGET LCFLog::log)
+        FetchContent_Declare(log
+            GIT_REPOSITORY https://github.com/mmmmmcree/log.git
+            GIT_TAG aaf5fba7aa8af4bae21cd775ebd27bc1f65d65bb)
+        FetchContent_MakeAvailable(log)
+    endif()
 
     set(LCF_WINDOW_BUILD_TESTS OFF)
     set(LCF_WINDOW_INSTALL OFF)
     set(LCF_WINDOW_USE_MODULES OFF)
-    FetchContent_Declare(window
-        GIT_REPOSITORY https://github.com/mmmmmcree/window.git
-        GIT_TAG main)
-    FetchContent_MakeAvailable(window)
+    if(NOT TARGET LCFWindow::window)
+        FetchContent_Declare(window
+            GIT_REPOSITORY https://github.com/mmmmmcree/window.git
+            GIT_TAG 0234736ebf10eb51a410f9a520187b7412a3d6b4)
+        FetchContent_MakeAvailable(window)
+    endif()
 endblock()
 
 set(sandbox_extra_libs LCFLog::log LCFWindow::window)
@@ -60,7 +56,10 @@ if(sandbox_has_gui)
         "${imgui_SOURCE_DIR}"
         "${imgui_SOURCE_DIR}/backends"
     )
-    set_target_properties(console_sandbox_imgui PROPERTIES CXX_EXTENSIONS OFF)
+    set_target_properties(console_sandbox_imgui PROPERTIES
+        CXX_EXTENSIONS OFF
+        CXX_SCAN_FOR_MODULES OFF
+    )
     if(WIN32)
         target_compile_definitions(console_sandbox_imgui PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
         target_link_libraries(console_sandbox_imgui PUBLIC d3d11 dxgi d3dcompiler)
@@ -86,6 +85,8 @@ if(sandbox_has_gui)
 endif()
 
 set(sandbox_target ${lib_target}_sandbox)
+set(sandbox_test ${lib_target}.sandbox)
+
 add_executable(${sandbox_target} ${sandbox_sources})
 lcf_test_target(${sandbox_target} ${sandbox_extra_libs})
 target_compile_definitions(${sandbox_target} PRIVATE
@@ -105,3 +106,8 @@ target_compile_options(${sandbox_target} PRIVATE
     "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/W4;/utf-8>"
     "$<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang>:-Wall;-Wextra>"
 )
+
+add_test(NAME ${sandbox_test}
+    COMMAND ${sandbox_target} --smoke
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(${sandbox_test} PROPERTIES LABELS sandbox TIMEOUT 20)
