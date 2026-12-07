@@ -18,6 +18,18 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include("${CMAKE_CURRENT_LIST_DIR}/options.cmake")
 set(CMAKE_CXX_SCAN_FOR_MODULES ${${lib_option_prefix}_USE_MODULES})
 
+if(NOT lib_headers)
+    file(GLOB_RECURSE lib_headers CONFIGURE_DEPENDS
+        RELATIVE "${lib_root}"
+        "${lib_root}/include/${lib_name}/*.h")
+endif()
+if(NOT lib_header_only AND NOT lib_sources)
+    file(GLOB_RECURSE lib_sources CONFIGURE_DEPENDS
+        RELATIVE "${lib_root}"
+        "${lib_root}/src/*.cpp")
+    list(FILTER lib_sources EXCLUDE REGEX "^src/platform/")
+endif()
+
 if(lib_header_only AND NOT ${lib_option_prefix}_USE_MODULES)
     add_library(${lib_target} INTERFACE)
     set(lib_scope INTERFACE)
