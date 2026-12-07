@@ -2,14 +2,28 @@
 
 #include <console/declarations/enums.h>
 #include <console/declarations/structs.h>
+#include <console/utils/enum_flags.h>
 
 #include <chrono>
-#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 namespace lcf::console::details {
+
+static_assert(std::to_underlying(StreamKind::eStdout) == 0u and std::to_underlying(StreamKind::eStderr) == 1u);
+
+enum class RedirectMask : std::uint8_t
+{
+    eNone = 0u,
+    eStdout = 1u << std::to_underlying(StreamKind::eStdout),
+    eStderr = 1u << std::to_underlying(StreamKind::eStderr),
+    eStdin = 1u << 2u,
+    eMirrorOriginal = 1u << 3u,
+    eForwardParentStdin = 1u << 4u,
+};
 
 struct IoRedirectCallbacks
 {
@@ -27,10 +41,7 @@ public:
     static std::unique_ptr<IoRedirector> create();
 public:
     virtual ~IoRedirector() noexcept = default;
-    virtual std::error_code attach(
-        bool redirect_stdin, bool redirect_stdout, bool redirect_stderr,
-        bool mirror_to_original, bool forward_original_stdin,
-        IoRedirectCallbacks callbacks) noexcept = 0;
+    virtual std::error_code attach(RedirectMask mask, IoRedirectCallbacks callbacks) noexcept = 0;
     virtual void detach() noexcept = 0;
     virtual bool isAttached() const noexcept = 0;
     virtual void setMirrorToOriginal(bool enabled) noexcept = 0;
@@ -45,3 +56,10 @@ public:
 };
 
 } // namespace lcf::console::details
+
+namespace lcf::console {
+
+template <>
+inline constexpr bool is_enum_flags_v<details::RedirectMask> = true;
+
+} // namespace lcf::console

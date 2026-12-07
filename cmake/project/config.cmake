@@ -14,15 +14,23 @@ file(GLOB_RECURSE lib_headers CONFIGURE_DEPENDS
 set(lib_sources
     src/ansi_parser.cpp
     src/console.cpp
+    src/console_input.cpp
+    src/console_service.cpp
     src/error.cpp
     src/line_buffer.cpp
     src/line_editor.cpp
+    src/string_ring.cpp
 )
 
 if(WIN32)
-    list(APPEND lib_sources src/platform/io_redirect_win32.cpp)
+    list(APPEND lib_sources
+        src/platform/win32/win32_io_redirect.cpp
+        src/platform/win32/win32_overlapped_pipe.cpp
+    )
 elseif(UNIX)
-    list(APPEND lib_sources src/platform/io_redirect_posix.cpp)
+    list(APPEND lib_sources
+        src/platform/posix/posix_io_redirect.cpp
+    )
 else()
     message(FATAL_ERROR "Unsupported platform for lcf::console.")
 endif()

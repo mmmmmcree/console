@@ -49,13 +49,11 @@ public:
     LCF_CONSOLE_API void write(std::string_view utf8_ansi, StreamKind stream = StreamKind::eStdout) noexcept;
     LCF_CONSOLE_API void writeLine(std::string_view utf8_ansi, StreamKind stream = StreamKind::eStdout) noexcept;
     LCF_CONSOLE_API void clear() noexcept;
-
     LCF_CONSOLE_API std::error_code attachStandardStreams(bool redirect_stdin = true, bool redirect_stdout = true, bool redirect_stderr = true) noexcept;
     LCF_CONSOLE_API void detachStandardStreams() noexcept;
     LCF_CONSOLE_API bool isStandardStreamsAttached() const noexcept;
     LCF_CONSOLE_API void setMirrorToOriginalStreams(bool enabled) noexcept;
     LCF_CONSOLE_API bool mirrorsToOriginalStreams() const noexcept;
-
     LCF_CONSOLE_API StepReport driveOne() noexcept;
     LCF_CONSOLE_API StepReport pump(std::size_t max_count = 0) noexcept;
     LCF_CONSOLE_API std::error_code waitUntil(clock_t::time_point deadline = clock_t::time_point::max()) noexcept;
@@ -64,7 +62,6 @@ public:
     LCF_CONSOLE_API void wake() noexcept;
     LCF_CONSOLE_API void requestStop() noexcept;
     LCF_CONSOLE_API bool isStopRequested() const noexcept;
-
     LCF_CONSOLE_API std::error_code submitLine(std::string_view utf8_line) noexcept;
     LCF_CONSOLE_API bool tryPopSubmittedLine(std::string & out) noexcept;
     LCF_CONSOLE_API bool hasPendingSubmittedLines() const noexcept;
@@ -74,7 +71,6 @@ public:
     LCF_CONSOLE_API std::optional<std::string> feedKey(EditKey key) noexcept;
     LCF_CONSOLE_API void setInputText(std::string_view utf8_text) noexcept;
     LCF_CONSOLE_API void clearInput() noexcept;
-
     LCF_CONSOLE_API void setWakeTarget(AnyWakeableRef wake_target) noexcept;
     template <wakeable_c Target>
     requires (not std::same_as<std::remove_cv_t<Target>, AnyWakeableRef>) and (not std::is_const_v<Target>)
@@ -85,14 +81,12 @@ public:
     void setInputWakeTarget(Target & wake_target) noexcept { this->setInputWakeTarget(AnyWakeableRef {wake_target}); }
     LCF_CONSOLE_API void setCompletionCallback(completion_callback_t callback) noexcept;
     LCF_CONSOLE_API void setLineCallback(line_callback_t callback) noexcept;
-
     LCF_CONSOLE_API std::uint64_t getRevision() const noexcept;
     LCF_CONSOLE_API std::size_t getLineCount() const noexcept;
     LCF_CONSOLE_API std::uint64_t getTotalLineCount() const noexcept;
     LCF_CONSOLE_API std::size_t getHistoryCount() const noexcept;
     LCF_CONSOLE_API std::string copyLineText(std::size_t index) const;
     LCF_CONSOLE_API std::string copyInputText() const;
-
     template <typename Visitor>
     requires std::invocable<Visitor &, const StyledLine &>
     void visitLines(std::size_t start_index, std::size_t max_count, Visitor && visitor) const
@@ -102,7 +96,6 @@ public:
             (*static_cast<std::remove_reference_t<Visitor> *>(ctx))(line);
         });
     }
-
     template <typename Visitor>
     requires std::invocable<Visitor &, const InputStateView &>
     void visitInputState(Visitor && visitor) const
@@ -113,11 +106,13 @@ public:
         });
     }
 private:
-    struct Impl;
-    struct ImplDeleter { LCF_CONSOLE_API void operator()(Impl * impl_p) const noexcept; };
-    explicit Console(std::unique_ptr<Impl, ImplDeleter> impl_up) noexcept;
     LCF_CONSOLE_API void visitLinesImpl(std::size_t start_index, std::size_t max_count, void * ctx, void(*fn)(void *, const StyledLine &)) const;
     LCF_CONSOLE_API void visitInputStateImpl(void * ctx, void(*fn)(void *, const InputStateView &)) const;
+private:
+    struct Impl;
+    struct ImplDeleter { LCF_CONSOLE_API void operator()(Impl * impl_p) const noexcept; };
+private:
+    explicit Console(std::unique_ptr<Impl, ImplDeleter> impl_up) noexcept;
 private:
     std::unique_ptr<Impl, ImplDeleter> m_impl_up {};
 };

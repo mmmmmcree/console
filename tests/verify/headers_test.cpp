@@ -76,6 +76,9 @@ TEST(PublicApi, VersionConceptsColorPaletteAndOptions)
     EXPECT_TRUE(con::StepReport::make_from_idle().isIdle());
     EXPECT_EQ(con::StepReport::make_from_succeeded(3u).getCount(), 3u);
     EXPECT_TRUE(con::StepReport::make_from_stopped().isStopped());
+    EXPECT_TRUE(con::StepReport::make_from_error_code({}, 0u).isIdle());
+    EXPECT_TRUE(con::StepReport::make_from_error_code({}, 2u).isSucceeded());
+    EXPECT_TRUE(con::StepReport::make_from_error_code(con::make_error_code(con::errc::io_write_failed), 2u).isFailed());
 
     const con::ConsoleOptions console_options {};
     EXPECT_EQ(console_options.getMaxLines(), con::config::k_default_max_lines);
@@ -158,6 +161,40 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
     console.write("\x1b[2Jafter-clear\n");
     ASSERT_EQ(console.getLineCount(), 1u);
     EXPECT_EQ(console.copyLineText(0), "after-clear");
+
+    // Verify SGR flags set/clear, standard/bright/256/RGB fg+bg, OSC BEL/ST, private CSI, and ESC[K/3J.
+    console.clear();
+    console.write("\x1b]0;Window Title\x07\x1b]2;Title ST\x1b\\\x1b[?25l");
+    console.write("\x1b[1;2;3;4;7;9;31;42mA\x1b[22;23;24;27;29;91;104mB\x1b[38;5;200;48;2;1;2;3mC\x1b[39;49mD\x1b[mE\n");
+    ASSERT_EQ(console.getLineCount(), 1u);
+    EXPECT_EQ(console.copyLineText(0), "ABCDE");
+
+    std::vector<con::TextStyle> sgr_styles;
+    console.visitLines(0, 1, [&](const con::StyledLine & line) {
+        for (const auto & run : line.getRuns()) { sgr_styles.push_back(run.getStyle()); }
+    });
+    ASSERT_EQ(sgr_styles.size(), 4u); // D and E share default style and coalesce into one run.
+    EXPECT_TRUE(sgr_styles[0].isBold() and sgr_styles[0].isDim() and sgr_styles[0].isItalic());
+    EXPECT_TRUE(sgr_styles[0].isUnderline() and sgr_styles[0].isInverse() and sgr_styles[0].isStrikethrough());
+    EXPECT_EQ(sgr_styles[0].getForeground(), con::Color::indexed(1u));
+    EXPECT_EQ(sgr_styles[0].getBackground(), con::Color::indexed(2u));
+
+    EXPECT_EQ(sgr_styles[1].getFlags(), con::TextStyleFlags::eNone);
+    EXPECT_EQ(sgr_styles[1].getForeground(), con::Color::indexed(9u));
+    EXPECT_EQ(sgr_styles[1].getBackground(), con::Color::indexed(12u));
+
+    EXPECT_EQ(sgr_styles[2].getForeground(), con::Color::indexed(200u));
+    EXPECT_EQ(sgr_styles[2].getBackground(), con::Color::rgb(1u, 2u, 3u));
+
+    EXPECT_TRUE(sgr_styles[3].getForeground().isDefault());
+    EXPECT_TRUE(sgr_styles[3].getBackground().isDefault());
+
+    console.write("wipe-me\x1b[2Kkept\n");
+    ASSERT_EQ(console.getLineCount(), 2u);
+    EXPECT_EQ(console.copyLineText(1), "kept");
+    console.write("\x1b[3Jfresh\n");
+    ASSERT_EQ(console.getLineCount(), 1u);
+    EXPECT_EQ(console.copyLineText(0), "fresh");
 }
 
 TEST(LineEditor, Utf8NavigationHistoryCompletionAndAsyncSubmittedQueue)
@@ -208,6 +245,24 @@ TEST(LineEditor, Utf8NavigationHistoryCompletionAndAsyncSubmittedQueue)
     EXPECT_EQ(console.copyInputText(), "/help");
     (void)console.feedKey(con::EditKey::eDown);
     EXPECT_EQ(console.copyInputText(), "draft");
+
+    // Verify UTF-8 boundary truncation and StringRing wraparound eviction + empty submission.
+    auto bounded = con::Console::create(
+        con::ConsoleOptions {}.setMaxInputBytes(5).setHistoryCapacity(2).setSubmittedQueueCapacity(2));
+    ASSERT_TRUE(bounded.has_value());
+    bounded->feedText("a中b"); // "a" (1) + "中" (3) + "b" (1) = 5 bytes
+    EXPECT_EQ(bounded->copyInputText(), "a中b");
+    bounded->setInputText("a中😀"); // "a" (1) + "中" (3) + "😀" (4) -> truncates cleanly before "😀"
+    EXPECT_EQ(bounded->copyInputText(), "a中");
+
+    (void)bounded->submitLine("");
+    (void)bounded->submitLine("first");
+    (void)bounded->submitLine("second"); // evicts empty line due to capacity 2
+    EXPECT_EQ(bounded->getPendingSubmittedLineCount(), 2u);
+    ASSERT_TRUE(bounded->tryPopSubmittedLine(popped));
+    EXPECT_EQ(popped, "first");
+    ASSERT_TRUE(bounded->tryPopSubmittedLine(popped));
+    EXPECT_EQ(popped, "second");
 }
 
 TEST(AsyncService, WaitUntilWakesImmediatelyOnWakeAndStop)

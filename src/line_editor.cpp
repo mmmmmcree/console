@@ -1,203 +1,158 @@
 #include "internal/LineEditor.h"
 
-#include <algorithm>
-#include <cstring>
+#include "internal/utf8.h"
+
+#include <cstddef>
 
 namespace lcf::console::details {
 
 namespace {
 
-constexpr std::size_t align_up(std::size_t value, std::size_t alignment) noexcept
+void assign_buffer(LineEditorState & state, std::string_view text) noexcept
 {
-    return (value + alignment - 1u) & ~(alignment - 1u);
+    const std::string_view clipped = truncate_utf8(text, state.m_max_input_bytes);
+    state.m_input.assign(clipped.data(), clipped.size());
+    state.m_cursor = state.m_input.size();
 }
 
-constexpr std::size_t history_storage_bytes(std::size_t max_input_bytes, std::size_t history_capacity) noexcept
+void push_history_entry(StringRing & history, std::string_view line) noexcept
 {
-    if (history_capacity == 0u) { return 0u; }
-    const std::size_t per_entry = std::clamp<std::size_t>(max_input_bytes / 4u, 64u, 256u);
-    return std::max<std::size_t>(max_input_bytes, history_capacity * per_entry);
+    if (line.empty() or history.storageBytes() == 0u) { return; }
+    if (not history.empty() and history.back() == line) { return; }
+    const std::string_view clipped = truncate_utf8(line, history.storageBytes());
+    if (clipped.empty()) { return; }
+    history.push(clipped);
 }
 
-constexpr bool is_utf8_continuation(char c) noexcept
+void erase_before_cursor(LineEditorState & state) noexcept
 {
-    return (static_cast<unsigned char>(c) & 0xC0u) == 0x80u;
+    if (state.m_cursor == 0u) { return; }
+    const std::size_t prev = prev_utf8_index(state.m_input, state.m_cursor);
+    state.m_input.erase(prev, state.m_cursor - prev);
+    state.m_cursor = prev;
+    state.m_history_cursor.reset();
+}
+
+void erase_at_cursor(LineEditorState & state) noexcept
+{
+    if (state.m_cursor >= state.m_input.size()) { return; }
+    const std::size_t next = next_utf8_index(state.m_input, state.m_cursor);
+    state.m_input.erase(state.m_cursor, next - state.m_cursor);
+    state.m_history_cursor.reset();
+}
+
+void step_history_older(LineEditorState & state) noexcept
+{
+    if (state.m_history.empty()) { return; }
+    if (not state.m_history_cursor.has_value()) {
+        state.m_draft.assign(state.m_input);
+        state.m_history_cursor = state.m_history.size() - 1u;
+    } else if (*state.m_history_cursor > 0u) {
+        --(*state.m_history_cursor);
+    }
+    assign_buffer(state, state.m_history.at(*state.m_history_cursor));
+}
+
+void step_history_newer(LineEditorState & state) noexcept
+{
+    if (not state.m_history_cursor.has_value()) { return; }
+    if (*state.m_history_cursor + 1u < state.m_history.size()) {
+        ++(*state.m_history_cursor);
+        assign_buffer(state, state.m_history.at(*state.m_history_cursor));
+        return;
+    }
+    state.m_history_cursor.reset();
+    assign_buffer(state, state.m_draft);
+}
+
+void apply_completion(LineEditorState & state, const LineEditor::completion_callback_t & completer) noexcept
+{
+    if (not completer) { return; }
+    try {
+        const std::string completed = completer(std::string_view {state.m_input});
+        if (completed.empty()) { return; }
+        assign_buffer(state, completed);
+        state.m_history_cursor.reset();
+    } catch (...) {}
+}
+
+std::optional<std::string> submit_current_input(LineEditorState & state) noexcept
+{
+    try {
+        std::string submitted {state.m_input.data(), state.m_input.size()};
+        push_history_entry(state.m_history, submitted);
+        state.m_input.clear();
+        state.m_cursor = 0;
+        state.m_history_cursor.reset();
+        return submitted;
+    } catch (...) {
+        return std::nullopt;
+    }
 }
 
 } // namespace
 
 StorageRequirements LineEditor::storage_requirements(std::size_t max_input_bytes, std::size_t history_capacity) noexcept
 {
-    std::size_t total = 0;
-    total += align_up(max_input_bytes + 1u, alignof(std::max_align_t)) * 2u; // input + draft
-    if (history_capacity > 0u) {
-        total += align_up(history_storage_bytes(max_input_bytes, history_capacity), alignof(std::max_align_t));
-        total += align_up(history_capacity * sizeof(HistoryEntry), alignof(std::max_align_t));
-    }
-    return {.m_size_bytes = total, .m_alignment = alignof(std::max_align_t)};
+    const StorageRequirements string_buf {max_input_bytes + alignof(std::max_align_t), alignof(std::max_align_t)};
+    return string_buf + string_buf + StringRing::storage_requirements(history_capacity, max_input_bytes);
 }
 
 LineEditor::LineEditor(std::pmr::memory_resource * resource_p, std::size_t max_input_bytes, std::size_t history_capacity) :
-    m_max_input_bytes(max_input_bytes),
-    m_input(resource_p),
-    m_draft(resource_p),
-    m_history_storage(history_storage_bytes(max_input_bytes, history_capacity), '\0', resource_p),
-    m_history_entries(history_capacity, HistoryEntry {}, resource_p)
+    m_state {
+        .m_max_input_bytes = max_input_bytes,
+        .m_input = std::pmr::string {resource_p},
+        .m_draft = std::pmr::string {resource_p},
+        .m_cursor = 0,
+        .m_history = StringRing {resource_p, history_capacity, max_input_bytes},
+    }
 {
-    m_input.reserve(max_input_bytes);
-    m_draft.reserve(max_input_bytes);
-}
-
-std::size_t LineEditor::prevUtf8Index(std::size_t pos) const noexcept
-{
-    if (pos == 0u) { return 0u; }
-    --pos;
-    while (pos > 0u and is_utf8_continuation(m_input[pos])) { --pos; }
-    return pos;
-}
-
-std::size_t LineEditor::nextUtf8Index(std::size_t pos) const noexcept
-{
-    if (pos >= m_input.size()) { return m_input.size(); }
-    ++pos;
-    while (pos < m_input.size() and is_utf8_continuation(m_input[pos])) { ++pos; }
-    return pos;
-}
-
-void LineEditor::setBuffer(std::string_view text) noexcept
-{
-    std::size_t len = std::min(text.size(), m_max_input_bytes);
-    while (len > 0u and len < text.size() and is_utf8_continuation(text[len])) { --len; }
-    m_input.assign(text.data(), len);
-    m_cursor = m_input.size();
+    m_state.m_input.reserve(max_input_bytes);
+    m_state.m_draft.reserve(max_input_bytes);
 }
 
 void LineEditor::feedText(std::string_view utf8_text) noexcept
 {
-    if (utf8_text.empty() or m_input.size() >= m_max_input_bytes) { return; }
-    const std::size_t avail = m_max_input_bytes - m_input.size();
-    std::size_t len = std::min(utf8_text.size(), avail);
-    while (len > 0u and len < utf8_text.size() and is_utf8_continuation(utf8_text[len])) { --len; }
-    if (len == 0u) { return; }
-    m_input.insert(m_cursor, utf8_text.data(), len);
-    m_cursor += len;
-    m_history_cursor.reset();
+    if (utf8_text.empty() or m_state.m_input.size() >= m_state.m_max_input_bytes) { return; }
+    const std::string_view clipped = truncate_utf8(utf8_text, m_state.m_max_input_bytes - m_state.m_input.size());
+    if (clipped.empty()) { return; }
+    m_state.m_input.insert(m_state.m_cursor, clipped.data(), clipped.size());
+    m_state.m_cursor += clipped.size();
+    m_state.m_history_cursor.reset();
 }
 
 void LineEditor::setText(std::string_view utf8_text) noexcept
 {
-    this->setBuffer(utf8_text);
-    m_history_cursor.reset();
+    assign_buffer(m_state, utf8_text);
+    m_state.m_history_cursor.reset();
 }
 
 void LineEditor::clear() noexcept
 {
-    m_input.clear();
-    m_cursor = 0;
-    m_history_cursor.reset();
-}
-
-std::string_view LineEditor::historyAt(std::size_t index) const noexcept
-{
-    if (index >= m_history_count or m_history_entries.empty()) { return {}; }
-    const HistoryEntry & e = m_history_entries[(m_history_head + index) % m_history_entries.size()];
-    return {m_history_storage.data() + e.m_offset, e.m_length};
+    m_state.m_input.clear();
+    m_state.m_cursor = 0;
+    m_state.m_history_cursor.reset();
 }
 
 void LineEditor::pushHistory(std::string_view line) noexcept
 {
-    if (line.empty() or m_history_entries.empty() or m_history_storage.empty()) { return; }
-    if (m_history_count > 0u and this->historyAt(m_history_count - 1u) == line) { return; }
-
-    std::size_t len = std::min(line.size(), m_history_storage.size());
-    while (len > 0u and len < line.size() and is_utf8_continuation(line[len])) { --len; }
-    if (len == 0u) { return; }
-
-    const std::size_t storage_cap = m_history_storage.size();
-    if (m_history_write_pos + len > storage_cap) { m_history_write_pos = 0; }
-    const std::size_t write_begin = m_history_write_pos;
-    const std::size_t write_end = write_begin + len;
-
-    // Evict any oldest entries whose byte range overlaps [write_begin, write_end), or when slot ring is full.
-    while (m_history_count > 0u) {
-        const HistoryEntry & oldest = m_history_entries[m_history_head];
-        const bool overlaps = (oldest.m_offset < write_end) and (oldest.m_offset + oldest.m_length > write_begin);
-        if (m_history_count < m_history_entries.size() and not overlaps) { break; }
-        m_history_head = (m_history_head + 1u) % m_history_entries.size();
-        --m_history_count;
-    }
-
-    std::memcpy(m_history_storage.data() + write_begin, line.data(), len);
-    const std::size_t slot_idx = (m_history_head + m_history_count) % m_history_entries.size();
-    m_history_entries[slot_idx] = HistoryEntry {.m_offset = write_begin, .m_length = len};
-    ++m_history_count;
-    m_history_write_pos = (write_end == storage_cap) ? 0u : write_end;
+    push_history_entry(m_state.m_history, line);
 }
 
 std::optional<std::string> LineEditor::feedKey(EditKey key, const completion_callback_t & completer) noexcept
 {
     switch (key) {
-        case EditKey::eBackspace: {
-            if (m_cursor > 0u) {
-                const std::size_t prev = this->prevUtf8Index(m_cursor);
-                m_input.erase(prev, m_cursor - prev);
-                m_cursor = prev;
-                m_history_cursor.reset();
-            }
-        } break;
-        case EditKey::eDelete: {
-            if (m_cursor < m_input.size()) {
-                const std::size_t next = this->nextUtf8Index(m_cursor);
-                m_input.erase(m_cursor, next - m_cursor);
-                m_history_cursor.reset();
-            }
-        } break;
-        case EditKey::eLeft: { m_cursor = this->prevUtf8Index(m_cursor); } break;
-        case EditKey::eRight: { m_cursor = this->nextUtf8Index(m_cursor); } break;
-        case EditKey::eHome: { m_cursor = 0; } break;
-        case EditKey::eEnd: { m_cursor = m_input.size(); } break;
-        case EditKey::eUp: {
-            if (m_history_count == 0u) { break; }
-            if (not m_history_cursor.has_value()) {
-                m_draft.assign(m_input);
-                m_history_cursor = m_history_count - 1u;
-            } else if (*m_history_cursor > 0u) {
-                --(*m_history_cursor);
-            }
-            this->setBuffer(this->historyAt(*m_history_cursor));
-        } break;
-        case EditKey::eDown: {
-            if (not m_history_cursor.has_value()) { break; }
-            if (*m_history_cursor + 1u < m_history_count) {
-                ++(*m_history_cursor);
-                this->setBuffer(this->historyAt(*m_history_cursor));
-            } else {
-                m_history_cursor.reset();
-                this->setBuffer(m_draft);
-            }
-        } break;
+        case EditKey::eBackspace: { erase_before_cursor(m_state); } break;
+        case EditKey::eDelete: { erase_at_cursor(m_state); } break;
+        case EditKey::eLeft: { m_state.m_cursor = prev_utf8_index(m_state.m_input, m_state.m_cursor); } break;
+        case EditKey::eRight: { m_state.m_cursor = next_utf8_index(m_state.m_input, m_state.m_cursor); } break;
+        case EditKey::eHome: { m_state.m_cursor = 0; } break;
+        case EditKey::eEnd: { m_state.m_cursor = m_state.m_input.size(); } break;
+        case EditKey::eUp: { step_history_older(m_state); } break;
+        case EditKey::eDown: { step_history_newer(m_state); } break;
         case EditKey::eEscape: { this->clear(); } break;
-        case EditKey::eTab: {
-            if (completer) {
-                try {
-                    const std::string completed = completer(std::string_view {m_input});
-                    if (not completed.empty()) {
-                        this->setBuffer(completed);
-                        m_history_cursor.reset();
-                    }
-                } catch (...) {}
-            }
-        } break;
-        case EditKey::eEnter: {
-            try {
-                std::string submitted {m_input.data(), m_input.size()};
-                this->pushHistory(submitted);
-                this->clear();
-                return submitted;
-            } catch (...) {
-                return std::nullopt;
-            }
-        }
+        case EditKey::eTab: { apply_completion(m_state, completer); } break;
+        case EditKey::eEnter: { return submit_current_input(m_state); }
     }
     return std::nullopt;
 }
@@ -205,15 +160,15 @@ std::optional<std::string> LineEditor::feedKey(EditKey key, const completion_cal
 InputStateView LineEditor::getStateView() const noexcept
 {
     return InputStateView {
-        .m_text = std::string_view {m_input.data(), m_input.size()},
-        .m_cursor_byte_offset = m_cursor,
-        .m_history_index = m_history_cursor,
+        .m_text = std::string_view {m_state.m_input.data(), m_state.m_input.size()},
+        .m_cursor_byte_offset = m_state.m_cursor,
+        .m_history_index = m_state.m_history_cursor,
     };
 }
 
 std::string LineEditor::copyText() const
 {
-    return std::string {m_input.data(), m_input.size()};
+    return std::string {m_state.m_input.data(), m_state.m_input.size()};
 }
 
 } // namespace lcf::console::details

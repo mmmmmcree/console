@@ -12,30 +12,38 @@ namespace lcf::console::details {
 
 class StyledLineBuffer;
 
+enum class AnsiParserMode : std::uint8_t
+{
+    eGround = 0,
+    eOsc = 1,
+    eOscEscape,
+    eEscape,
+    eCsi,
+};
+
+struct CsiAccumulator
+{
+    std::array<std::uint16_t, 16> m_params {};
+    std::size_t m_count = 0;
+    std::uint16_t m_current = 0;
+    bool m_has_current = false;
+    bool m_private = false;
+};
+
+struct AnsiParserState
+{
+    AnsiParserMode m_mode = AnsiParserMode::eGround;
+    TextStyle m_style {};
+    CsiAccumulator m_csi {};
+};
+
 class AnsiStreamParser
 {
 public:
     void feed(std::string_view bytes, StreamKind stream, StyledLineBuffer & buffer) noexcept;
-    void resetStyle() noexcept { m_style = {}; }
+    void resetStyle() noexcept { m_state.m_style = {}; }
 private:
-    enum class State : std::uint8_t
-    {
-        eGround = 0,
-        eEscape,
-        eCsi,
-        eOsc,
-        eOscEscape,
-    };
-
-    void handleCsi(char final_byte, StyledLineBuffer & buffer) noexcept;
-    void handleSgr() noexcept;
-private:
-    State m_state = State::eGround;
-    TextStyle m_style {};
-    std::array<int, 16> m_params {};
-    std::size_t m_param_count = 0;
-    int m_current_param = -1;
-    bool m_csi_private = false;
+    AnsiParserState m_state {};
 };
 
 } // namespace lcf::console::details

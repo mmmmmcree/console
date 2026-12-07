@@ -11,6 +11,7 @@
 #include <span>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 LCF_CONSOLE_EXPORT
 namespace lcf::console {
@@ -156,11 +157,14 @@ public:
     StepReport & operator=(const StepReport &) noexcept = default;
     StepReport & operator=(StepReport &&) noexcept = default;
 public:
-    static constexpr StepReport make_from_idle() noexcept { return {}; }
-    static constexpr StepReport make_from_succeeded(std::uint64_t count = 1) noexcept { return {StepStatus::eSucceeded, count, {}}; }
-    static constexpr StepReport make_from_stopped(std::uint64_t count = 0) noexcept { return {StepStatus::eStopped, count, {}}; }
+    static StepReport make_from_idle() noexcept { return {}; }
+    static StepReport make_from_succeeded(std::uint64_t count = 1) noexcept { return {StepStatus::eSucceeded, count, {}}; }
+    static StepReport make_from_stopped(std::uint64_t count = 0) noexcept { return {StepStatus::eStopped, count, {}}; }
     static StepReport make_from_error_code(std::error_code ec, std::uint64_t count = 0) noexcept
-    { return {ec ? StepStatus::eFailed : (count ? StepStatus::eSucceeded : StepStatus::eIdle), count, ec}; }
+    {
+        static_assert(std::to_underlying(StepStatus::eIdle) == 0u and std::to_underlying(StepStatus::eSucceeded) == 1u);
+        return {ec ? StepStatus::eFailed : static_cast<StepStatus>(count != 0u), count, ec};
+    }
 public:
     constexpr StepStatus getStatus() const noexcept { return m_status; }
     constexpr bool isIdle() const noexcept { return m_status == StepStatus::eIdle; }
@@ -170,7 +174,7 @@ public:
     constexpr std::uint64_t getCount() const noexcept { return m_count; }
     std::error_code getErrorCode() const noexcept { return m_error_code; }
 private:
-    constexpr StepReport(StepStatus status, std::uint64_t count, std::error_code ec) noexcept :
+    StepReport(StepStatus status, std::uint64_t count, std::error_code ec) noexcept :
         m_status(status), m_count(count), m_error_code(ec) {}
 private:
     StepStatus m_status = StepStatus::eIdle;
