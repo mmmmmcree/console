@@ -55,8 +55,8 @@ void configure_logger()
     (void)log::configure(std::move(log_options));
 }
 
-// Cooperative I/O service loop (identical to how lcf::async drives Console as a service).
-void run_console_service_loop(con::Console & console)
+// External I/O pump loop driving Console without internal threads.
+void run_console_io_loop(con::Console & console)
 {
     while (not console.isStopRequested()) {
         if (console.pump().isStopped()) { break; }
@@ -162,7 +162,7 @@ int run_cli_smoke_test()
     if (console.attachStandardStreams(true, true, true)) { return 1; }
 
     std::atomic<bool> running {true};
-    std::thread console_service([&] { run_console_service_loop(console); });
+    std::thread console_io_thread([&] { run_console_io_loop(console); });
     std::thread cli_thread([&] { run_app_cli_loop(running, nullptr); });
 
     (void)console.submitLine("/log info smoke-cli");
@@ -170,7 +170,7 @@ int run_cli_smoke_test()
 
     cli_thread.join();
     console.requestStop();
-    console_service.join();
+    console_io_thread.join();
     console.detachStandardStreams();
     std::cout << "CLI smoke test succeeded.\n";
     return 0;
@@ -351,7 +351,7 @@ void render_detached_console_window(GuiSession & session, float dt, bool & want_
     session.m_detached.m_renderer->endFrame();
 }
 
-int run_gui_smoke_test(GuiSession & session, std::thread & console_service, std::thread & cli_thread)
+int run_gui_smoke_test(GuiSession & session, std::thread & console_io_thread, std::thread & cli_thread)
 {
     (void)session.m_console.submitLine("/log info gui-smoke-hello");
     (void)session.m_console.submitLine("/colors");
@@ -376,7 +376,7 @@ int run_gui_smoke_test(GuiSession & session, std::thread & console_service, std:
     (void)session.m_console.submitLine("/quit");
     cli_thread.join();
     session.m_console.requestStop();
-    console_service.join();
+    console_io_thread.join();
     session.m_console.detachStandardStreams();
     std::cout << std::format("GUI smoke test succeeded (captured {} lines).\n", session.m_console.getLineCount());
     return 0;
@@ -408,10 +408,10 @@ int run_gui_mode(bool smoke_mode)
     session.m_main = create_window_surface(session.m_display, main_window_options);
     if (not session.m_main.isValid()) { std::cerr << "Failed to initialize main window or GPU renderer.\n"; return 1; }
 
-    std::thread console_service([&] { run_console_service_loop(session.m_console); });
+    std::thread console_io_thread([&] { run_console_io_loop(session.m_console); });
     std::thread cli_thread([&] { run_app_cli_loop(session.m_running, &session.m_display); });
 
-    if (smoke_mode) { return run_gui_smoke_test(session, console_service, cli_thread); }
+    if (smoke_mode) { return run_gui_smoke_test(session, console_io_thread, cli_thread); }
 
     auto last_frame = std::chrono::steady_clock::now();
     while (session.m_running.load(std::memory_order_acquire)) {
@@ -430,9 +430,9 @@ int run_gui_mode(bool smoke_mode)
 
     close_detached_console(session);
     session.m_main.destroy();
-    // Stop cooperative console service first, then detach stdin pipe to unblock std::getline cleanly.
+    // Stop console I/O loop first, then detach stdin pipe to unblock std::getline cleanly.
     session.m_console.requestStop();
-    if (console_service.joinable()) { console_service.join(); }
+    if (console_io_thread.joinable()) { console_io_thread.join(); }
     session.m_console.detachStandardStreams();
     if (cli_thread.joinable()) { cli_thread.join(); }
     return 0;

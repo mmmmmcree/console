@@ -25,9 +25,9 @@
 LCF_CONSOLE_EXPORT
 namespace lcf::console {
 
-// Zero-thread cooperative console service.
-// When standard streams are attached, drive driveOne()/pump()/waitUntil() from an I/O service
-// thread distinct from heavy stdout/stderr writers so OS pipe buffers stay drained.
+// Zero-thread externally driven console core.
+// When standard streams are attached, drive driveOne()/pump()/waitUntil() from a dedicated
+// host thread or event loop distinct from heavy stdout/stderr writers so OS pipe buffers stay drained.
 class Console
 {
 public:

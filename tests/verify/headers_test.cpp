@@ -197,7 +197,7 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
     EXPECT_EQ(console.copyLineText(0), "fresh");
 }
 
-TEST(LineEditor, Utf8NavigationHistoryCompletionAndAsyncSubmittedQueue)
+TEST(LineEditor, Utf8NavigationHistoryCompletionAndSubmittedQueue)
 {
     CountingWakeable input_wake {};
     auto expected_console = con::Console::create(con::ConsoleOptions {}.setHistoryCapacity(8).setInputWakeTarget(input_wake));
@@ -265,7 +265,7 @@ TEST(LineEditor, Utf8NavigationHistoryCompletionAndAsyncSubmittedQueue)
     EXPECT_EQ(popped, "second");
 }
 
-TEST(AsyncService, WaitUntilWakesImmediatelyOnWakeAndStop)
+TEST(IoPump, WaitUntilWakesImmediatelyOnWakeAndStop)
 {
     auto expected_console = con::Console::create();
     ASSERT_TRUE(expected_console.has_value());
@@ -276,7 +276,7 @@ TEST(AsyncService, WaitUntilWakesImmediatelyOnWakeAndStop)
 
     std::atomic<bool> entered_wait {false};
     std::atomic<bool> woke_quickly {false};
-    std::thread service_thread([&] {
+    std::thread driver_thread([&] {
         const auto start = con::Console::clock_t::now();
         entered_wait.store(true, std::memory_order_release);
         (void)console.waitUntil(start + std::chrono::seconds(5));
@@ -286,7 +286,7 @@ TEST(AsyncService, WaitUntilWakesImmediatelyOnWakeAndStop)
     while (not entered_wait.load(std::memory_order_acquire)) { std::this_thread::yield(); }
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     console.wake();
-    service_thread.join();
+    driver_thread.join();
     EXPECT_TRUE(woke_quickly.load(std::memory_order_acquire));
 
     console.requestStop();
@@ -366,7 +366,7 @@ TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
     EXPECT_FALSE(console.isStandardStreamsAttached());
 }
 
-TEST(IoRedirect, CooperativeServiceThreadDrainsHighVolumeFloodNoDeadlock)
+TEST(IoRedirect, ExternalDriverThreadDrainsHighVolumeFloodNoDeadlock)
 {
     con::ConsoleOptions console_options;
     console_options.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(16384).setMirrorToOriginalStreams(false).setForwardOriginalStdin(false);
@@ -375,8 +375,8 @@ TEST(IoRedirect, CooperativeServiceThreadDrainsHighVolumeFloodNoDeadlock)
     auto console = std::move(*expected_console);
     ASSERT_FALSE(static_cast<bool>(console.attachStandardStreams(false, true, false)));
 
-    // Simulate an async I/O service thread driving Console cooperatively via pump() + waitUntil().
-    std::thread service_thread([&] {
+    // Drive Console externally from a dedicated thread via pump() + waitUntil().
+    std::thread driver_thread([&] {
         while (not console.isStopRequested()) {
             const auto report = console.pump();
             if (report.isStopped()) { break; }
@@ -397,6 +397,6 @@ TEST(IoRedirect, CooperativeServiceThreadDrainsHighVolumeFloodNoDeadlock)
     EXPECT_LE(console.getLineCount(), 64u);
 
     console.requestStop();
-    service_thread.join();
+    driver_thread.join();
     console.detachStandardStreams();
 }

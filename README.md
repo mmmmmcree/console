@@ -5,7 +5,7 @@ Zero-third-party-dependency C++23 headless console core library (`LCFConsole::co
 ## Features
 
 - **Zero external dependencies, zero internal threads**: Pure C++23 + minimal private OS APIs (Win32 Overlapped Named Pipes + `WaitForMultipleObjects`, Linux `poll` + `eventfd`, macOS `poll` + self-pipe). No windowing or rendering dependencies in the core library.
-- **Cooperative async service contract**: Exposes `StepReport`, `driveOne()`, `pump()`, `waitUntil()`, `canWait()`, `hasPending()`, `wake()` (`wakeable_c<Console>`), `requestStop()`, plus `setWakeTarget()` / `setInputWakeTarget()` and non-blocking `tryPopSubmittedLine()` so `lcf::async` or any scheduler can drive `Console` as a first-class service.
+- **Externally driven I/O pump & wake interface**: Exposes `StepReport`, `driveOne()`, `pump()`, `waitUntil()`, `canWait()`, `hasPending()`, `wake()` (`wakeable_c<Console>`), `requestStop()`, `setWakeTarget()` / `setInputWakeTarget()`, and non-blocking `tryPopSubmittedLine()` so the host thread or event loop drives I/O and waits without spawning internal threads.
 - **Standard stream takeover + Tee mirroring**: Intercepts `std::cout`, `std::cerr`, `printf`, and any logger writing to `stdout`/`stderr`, while optionally mirroring back to the parent terminal (`pwsh`/`bash`) and forwarding parent terminal input alongside in-app input into `std::cin`.
 - **ANSI SGR parser + PMR ring buffer**: Streaming parser supporting 16-color, 256-color, 24-bit TrueColor RGB, text style flags, `\r` in-place progress overwrites, and `ESC[2J]`/`ESC[2K]` clears with zero steady-state heap allocations when backed by a fixed PMR resource.
 - **UTF-8 line editor**: Codepoint-safe cursor editing, history ring with draft preservation, and completion callback hook.

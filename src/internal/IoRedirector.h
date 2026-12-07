@@ -32,7 +32,7 @@ struct IoRedirectCallbacks
     void(*m_on_parent_stdin)(void *, std::string_view) noexcept = nullptr;
 };
 
-// Zero-thread cooperative OS stream redirector and wakeup primitive.
+// Zero-thread externally driven OS stream redirector and wakeup primitive.
 class IoRedirector
 {
 public:

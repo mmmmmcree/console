@@ -15,7 +15,7 @@ set(lib_sources
     src/ansi_parser.cpp
     src/console.cpp
     src/console_input.cpp
-    src/console_service.cpp
+    src/console_io.cpp
     src/error.cpp
     src/line_buffer.cpp
     src/line_editor.cpp
