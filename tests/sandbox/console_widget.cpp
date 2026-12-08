@@ -3,11 +3,13 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace con = lcf::console;
 
@@ -58,13 +60,13 @@ constexpr char ascii_to_lower(char ch) noexcept
 
 constexpr con::Rgb stream_fallback_rgb(con::StreamKind stream) noexcept
 {
-    switch (stream) {
-        case con::StreamKind::eStderr: { return {240u, 110u, 110u}; }
-        case con::StreamKind::eSystem: { return {130u, 195u, 255u}; }
-        case con::StreamKind::eStdout:
-        case con::StreamKind::eInputEcho: { return {224u, 228u, 234u}; }
-    }
-    return {224u, 228u, 234u};
+    constexpr std::array<con::Rgb, 4> k_fallbacks {{
+        {224u, 228u, 234u},
+        {240u, 110u, 110u},
+        {130u, 195u, 255u},
+        {224u, 228u, 234u},
+    }};
+    return k_fallbacks[std::to_underlying(stream)];
 }
 
 ImVec4 resolve_run_color(const con::StyledRun & run, con::StreamKind stream) noexcept
