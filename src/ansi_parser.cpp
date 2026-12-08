@@ -12,37 +12,6 @@ namespace lcf::console::details {
 namespace {
 
 constexpr std::size_t k_no_span = std::string_view::npos;
-
-void flush_pending_text(
-    std::size_t & span_start, std::size_t end_pos, std::string_view bytes,
-    const TextStyle & style, StreamKind stream, StyledLineBuffer & buffer) noexcept;
-void step_ground(
-    AnsiParserState & state, std::size_t & span_start, std::size_t index,
-    std::string_view bytes, StreamKind stream, StyledLineBuffer & buffer) noexcept;
-void step_escape(AnsiParserState & state, char ch) noexcept;
-void step_csi(AnsiParserState & state, char ch, StyledLineBuffer & buffer) noexcept;
-void step_osc(AnsiParserState & state, char ch) noexcept;
-void step_osc_escape(AnsiParserState & state, char ch) noexcept;
-
-} // namespace
-
-void AnsiStreamParser::feed(std::string_view bytes, StreamKind stream, StyledLineBuffer & buffer) noexcept
-{
-    std::size_t span_start = k_no_span;
-    for (const auto [index, ch] : std::views::enumerate(bytes)) {
-        switch (m_state.m_mode) {
-            case AnsiParserMode::eGround: { step_ground(m_state, span_start, static_cast<std::size_t>(index), bytes, stream, buffer); } break;
-            case AnsiParserMode::eEscape: { step_escape(m_state, ch); } break;
-            case AnsiParserMode::eCsi: { step_csi(m_state, ch, buffer); } break;
-            case AnsiParserMode::eOsc: { step_osc(m_state, ch); } break;
-            case AnsiParserMode::eOscEscape: { step_osc_escape(m_state, ch); } break;
-        }
-    }
-    flush_pending_text(span_start, bytes.size(), bytes, m_state.m_style, stream, buffer);
-}
-
-namespace {
-
 constexpr unsigned char k_ascii_printable_min = 0x20u;
 constexpr unsigned char k_csi_final_min = 0x40u;
 constexpr unsigned char k_csi_final_max = 0x7Eu;
@@ -107,12 +76,12 @@ void flush_pending_text(
     span_start = k_no_span;
 }
 
-std::uint8_t clamp_color_channel(std::uint16_t value) noexcept
+[[nodiscard]] std::uint8_t clamp_color_channel(std::uint16_t value) noexcept
 {
     return static_cast<std::uint8_t>(std::min(value, k_max_color_channel));
 }
 
-std::uint16_t pop_param(std::span<const std::uint16_t> & remaining) noexcept
+[[nodiscard]] std::uint16_t pop_param(std::span<const std::uint16_t> & remaining) noexcept
 {
     const std::uint16_t value = remaining.front();
     remaining = remaining.subspan(1u);
@@ -167,12 +136,86 @@ void apply_sgr(TextStyle & style, std::span<const std::uint16_t> remaining) noex
     while (not remaining.empty()) { apply_sgr_code(style, pop_param(remaining), remaining); }
 }
 
-void dispatch_csi(char final_byte, const CsiAccumulator & csi, TextStyle & style, StyledLineBuffer & buffer) noexcept
+} // namespace
+
+void AnsiStreamParser::feed(std::string_view bytes, StreamKind stream, StyledLineBuffer & buffer) noexcept
 {
-    if (csi.isPrivate()) { return; }
-    const unsigned mode = csi.paramOr(0u, 0u);
+    std::size_t span_start = k_no_span;
+    for (const auto [index, ch] : std::views::enumerate(bytes)) {
+        switch (m_mode) {
+            case Mode::eGround: { this->stepGround(span_start, static_cast<std::size_t>(index), bytes, stream, buffer); } break;
+            case Mode::eEscape: { this->stepEscape(ch); } break;
+            case Mode::eCsi: { this->stepCsi(ch, buffer); } break;
+            case Mode::eOsc: { this->stepOsc(ch); } break;
+            case Mode::eOscEscape: { this->stepOscEscape(ch); } break;
+        }
+    }
+    flush_pending_text(span_start, bytes.size(), bytes, m_style, stream, buffer);
+}
+
+void AnsiStreamParser::stepGround(
+    std::size_t & span_start, std::size_t index,
+    std::string_view bytes, StreamKind stream, StyledLineBuffer & buffer) noexcept
+{
+    const char ch = bytes[index];
+    if (static_cast<unsigned char>(ch) >= k_ascii_printable_min) {
+        if (span_start == k_no_span) { span_start = index; }
+        return;
+    }
+    flush_pending_text(span_start, index, bytes, m_style, stream, buffer);
+    switch (ch) {
+        case '\x1B': { m_mode = Mode::eEscape; } break;
+        case '\n': { buffer.newline(stream); } break;
+        case '\r': { buffer.carriageReturn(); } break;
+        case '\t': { buffer.appendText(k_tab_expansion, m_style, stream); } break;
+        default: break;
+    }
+}
+
+void AnsiStreamParser::stepEscape(char ch) noexcept
+{
+    switch (ch) {
+        case '[': {
+            m_mode = Mode::eCsi;
+            m_csi.reset();
+        } break;
+        case ']': { m_mode = Mode::eOsc; } break;
+        default: { m_mode = Mode::eGround; } break;
+    }
+}
+
+void AnsiStreamParser::stepCsi(char ch, StyledLineBuffer & buffer) noexcept
+{
+    if (ch >= '0' and ch <= '9') { m_csi.appendDigit(static_cast<unsigned>(ch - '0')); return; }
+    if (ch == ';' or ch == ':') { m_csi.pushParam(); return; }
+    if (ch == '<' or ch == '=' or ch == '>' or ch == '?') { m_csi.markPrivate(); return; }
+    const auto byte = static_cast<unsigned char>(ch);
+    if (byte < k_csi_final_min or byte > k_csi_final_max) { return; }
+    m_csi.finalize();
+    this->dispatchCsi(ch, buffer);
+    m_mode = Mode::eGround;
+}
+
+void AnsiStreamParser::stepOsc(char ch) noexcept
+{
+    switch (ch) {
+        case '\x07': { m_mode = Mode::eGround; } break;
+        case '\x1B': { m_mode = Mode::eOscEscape; } break;
+        default: break;
+    }
+}
+
+void AnsiStreamParser::stepOscEscape(char ch) noexcept
+{
+    m_mode = (ch == '\\') ? Mode::eGround : Mode::eOsc;
+}
+
+void AnsiStreamParser::dispatchCsi(char final_byte, StyledLineBuffer & buffer) noexcept
+{
+    if (m_csi.isPrivate()) { return; }
+    const unsigned mode = m_csi.paramOr(0u, 0u);
     switch (final_byte) {
-        case 'm': { apply_sgr(style, csi.params()); } break;
+        case 'm': { apply_sgr(m_style, m_csi.params()); } break;
         case 'J': {
             if (mode == k_csi_erase_screen or mode == k_csi_erase_scrollback) { buffer.clear(); }
         } break;
@@ -182,65 +225,5 @@ void dispatch_csi(char final_byte, const CsiAccumulator & csi, TextStyle & style
         default: break;
     }
 }
-
-void step_ground(
-    AnsiParserState & state, std::size_t & span_start, std::size_t index,
-    std::string_view bytes, StreamKind stream, StyledLineBuffer & buffer) noexcept
-{
-    const char ch = bytes[index];
-    if (static_cast<unsigned char>(ch) >= k_ascii_printable_min) {
-        if (span_start == k_no_span) { span_start = index; }
-        return;
-    }
-    flush_pending_text(span_start, index, bytes, state.m_style, stream, buffer);
-    switch (ch) {
-        case '\x1B': { state.m_mode = AnsiParserMode::eEscape; } break;
-        case '\n': { buffer.newline(stream); } break;
-        case '\r': { buffer.carriageReturn(); } break;
-        case '\t': { buffer.appendText(k_tab_expansion, state.m_style, stream); } break;
-        default: break;
-    }
-}
-
-void step_escape(AnsiParserState & state, char ch) noexcept
-{
-    switch (ch) {
-        case '[': {
-            state.m_mode = AnsiParserMode::eCsi;
-            state.m_csi.reset();
-        } break;
-        case ']': { state.m_mode = AnsiParserMode::eOsc; } break;
-        default: { state.m_mode = AnsiParserMode::eGround; } break;
-    }
-}
-
-void step_csi(AnsiParserState & state, char ch, StyledLineBuffer & buffer) noexcept
-{
-    CsiAccumulator & csi = state.m_csi;
-    if (ch >= '0' and ch <= '9') { csi.appendDigit(static_cast<unsigned>(ch - '0')); return; }
-    if (ch == ';' or ch == ':') { csi.pushParam(); return; }
-    if (ch == '<' or ch == '=' or ch == '>' or ch == '?') { csi.markPrivate(); return; }
-    const auto byte = static_cast<unsigned char>(ch);
-    if (byte < k_csi_final_min or byte > k_csi_final_max) { return; }
-    csi.finalize();
-    dispatch_csi(ch, csi, state.m_style, buffer);
-    state.m_mode = AnsiParserMode::eGround;
-}
-
-void step_osc(AnsiParserState & state, char ch) noexcept
-{
-    switch (ch) {
-        case '\x07': { state.m_mode = AnsiParserMode::eGround; } break;
-        case '\x1B': { state.m_mode = AnsiParserMode::eOscEscape; } break;
-        default: break;
-    }
-}
-
-void step_osc_escape(AnsiParserState & state, char ch) noexcept
-{
-    state.m_mode = (ch == '\\') ? AnsiParserMode::eGround : AnsiParserMode::eOsc;
-}
-
-} // namespace
 
 } // namespace lcf::console::details

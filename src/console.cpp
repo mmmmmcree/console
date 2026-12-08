@@ -19,6 +19,7 @@
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -40,16 +41,16 @@ struct ConsoleImpl
     using clock_t = Console::clock_t;
     using completion_callback_t = Console::completion_callback_t;
     using line_callback_t = Console::line_callback_t;
-
+public:
     [[nodiscard]] static StorageRequirements storage_requirements(const ConsoleOptions & options) noexcept;
     [[nodiscard]] static std::expected<ConsoleImpl *, std::error_code> create(const ConsoleOptions & options) noexcept;
     static void destroy(ConsoleImpl * impl_p) noexcept;
-
+public:
     ConsoleImpl(std::pmr::memory_resource & resource, const ConsoleOptions & options);
     ConsoleImpl(const ConsoleImpl &) = delete;
     ConsoleImpl & operator=(const ConsoleImpl &) = delete;
     ~ConsoleImpl() noexcept { this->detachStandardStreams(); }
-
+public:
     void write(std::string_view utf8_ansi, StreamKind stream) noexcept;
     void writeLine(std::string_view utf8_ansi, StreamKind stream) noexcept;
     void clear(ConsoleClearFlags targets) noexcept;
@@ -86,7 +87,17 @@ struct ConsoleImpl
     [[nodiscard]] std::optional<std::string> copyLineText(std::size_t index) const;
     [[nodiscard]] InputState copyInputState() const;
     [[nodiscard]] bool syncReadBuffer(ReadBufferSyncTarget & target) const;
-
+private:
+    template <WakeTargetKind kind>
+    void notifyWakeTarget() const noexcept;
+    void writeUnlocked(std::string_view utf8_ansi, StreamKind stream) noexcept;
+    void echoSubmittedLineUnlocked(std::string_view utf8_line) noexcept;
+    void invokeLineCallback(std::string_view utf8_line) const noexcept;
+    [[nodiscard]] std::error_code finishSubmitLine(std::string_view utf8_line) noexcept;
+    void submitEditorLine() noexcept;
+    void completeEditorLine() noexcept;
+    void updateRuntimeFlags(ConsoleFlags flags, bool enable) noexcept;
+private:
     std::uint64_t m_instance_id = 0;
     std::pmr::memory_resource * m_resource_p = nullptr;
     mutable std::shared_mutex m_mutex {};
@@ -256,47 +267,6 @@ std::atomic<std::uint64_t> g_next_console_id {1};
         options.getMaxInputBytes() > 0u;
 }
 
-template <WakeTargetKind kind>
-void notify_wake_target(ConsoleImpl & impl) noexcept
-{
-    AnyWakeableRef target {};
-    {
-        std::scoped_lock lock {impl.m_callback_mutex};
-        target = std::get<std::to_underlying(kind)>(impl.m_wake_targets);
-    }
-    target.wake();
-}
-
-void write_unlocked(ConsoleImpl & impl, std::string_view utf8_ansi, StreamKind stream) noexcept
-{
-    switch (stream) {
-        case StreamKind::eStdout: { impl.m_stdout_parser.feed(utf8_ansi, stream, impl.m_buffer); } break;
-        case StreamKind::eStderr: { impl.m_stderr_parser.feed(utf8_ansi, stream, impl.m_buffer); } break;
-        case StreamKind::eSystem:
-        case StreamKind::eInputEcho: {
-            AnsiStreamParser transient {};
-            transient.feed(utf8_ansi, stream, impl.m_buffer);
-        } break;
-    }
-    impl.m_revision.store(impl.m_buffer.getRevision(), std::memory_order_release);
-}
-
-void echo_submitted_line_unlocked(ConsoleImpl & impl, std::string_view utf8_line) noexcept
-{
-    if (not has_flags(impl.m_flags, ConsoleFlags::eEchoSubmittedInput)) { return; }
-    if (not impl.m_prompt.empty()) {
-        impl.m_buffer.appendText(
-            impl.m_prompt,
-            TextStyle {.m_foreground = Color::indexed(k_prompt_color_index), .m_flags = TextStyleFlags::eBold},
-            StreamKind::eInputEcho);
-    }
-    if (not utf8_line.empty()) {
-        impl.m_buffer.appendText(utf8_line, TextStyle {.m_foreground = Color::indexed(k_echo_color_index)}, StreamKind::eInputEcho);
-    }
-    impl.m_buffer.newline(StreamKind::eInputEcho);
-    impl.m_revision.store(impl.m_buffer.getRevision(), std::memory_order_release);
-}
-
 [[nodiscard]] std::error_code forward_line_to_stdin(IoRedirector & redirector, std::string_view utf8_line) noexcept
 {
     std::array<char, k_stdin_stack_buffer_bytes> stack_buf {};
@@ -318,27 +288,6 @@ void echo_submitted_line_unlocked(ConsoleImpl & impl, std::string_view utf8_line
     return (ec == errc::not_attached) ? std::error_code {} : ec;
 }
 
-void invoke_line_callback(ConsoleImpl & impl, std::string_view utf8_line) noexcept
-{
-    ConsoleImpl::line_callback_t callback {};
-    {
-        std::scoped_lock lock {impl.m_callback_mutex};
-        callback = impl.m_line_callback;
-    }
-    if (not callback) { return; }
-    try { callback(utf8_line); } catch (...) {}
-}
-
-[[nodiscard]] std::error_code finish_submit_line(ConsoleImpl & impl, std::string_view utf8_line) noexcept
-{
-    std::error_code ec {};
-    if (impl.m_redirector.isAttached()) { ec = forward_line_to_stdin(impl.m_redirector, utf8_line); }
-    invoke_line_callback(impl, utf8_line);
-    notify_wake_target<WakeTargetKind::eInput>(impl);
-    notify_wake_target<WakeTargetKind::eOutput>(impl);
-    return ec;
-}
-
 [[nodiscard]] std::optional<std::string_view> copy_input_line(
     std::string_view source, std::span<char> stack_buf, std::string & heap_buf) noexcept
 {
@@ -352,61 +301,6 @@ void invoke_line_callback(ConsoleImpl & impl, std::string_view utf8_line) noexce
         return std::nullopt;
     }
     return std::string_view {heap_buf};
-}
-
-void submit_editor_line(ConsoleImpl & impl) noexcept
-{
-    std::array<char, k_stdin_stack_buffer_bytes> stack_buf {};
-    std::string heap_buf {};
-    std::optional<std::string_view> submitted {};
-    {
-        std::scoped_lock lock {impl.m_mutex};
-        submitted = copy_input_line(impl.m_editor.getInputView(), stack_buf, heap_buf);
-        if (not submitted) { return; }
-        impl.m_editor.feedKey(EditKey::eEnter);
-        impl.m_submitted.push(*submitted);
-        echo_submitted_line_unlocked(impl, *submitted);
-    }
-    (void)finish_submit_line(impl, *submitted);
-}
-
-void complete_editor_line(ConsoleImpl & impl) noexcept
-{
-    ConsoleImpl::completion_callback_t completer {};
-    {
-        std::scoped_lock lock {impl.m_callback_mutex};
-        completer = impl.m_completion_callback;
-    }
-    if (not completer) { return; }
-
-    std::array<char, k_stdin_stack_buffer_bytes> stack_buf {};
-    std::string heap_buf {};
-    std::optional<std::string_view> current_input {};
-    {
-        std::shared_lock lock {impl.m_mutex};
-        current_input = copy_input_line(impl.m_editor.getInputView(), stack_buf, heap_buf);
-    }
-    if (not current_input) { return; }
-
-    std::optional<std::string> completed {};
-    try { completed = completer(*current_input); }
-    catch (...) { return; }
-    if (not completed) { return; }
-
-    std::scoped_lock lock {impl.m_mutex};
-    if (impl.m_editor.getInputView() == *current_input) { impl.m_editor.setText(*completed); }
-}
-
-void update_runtime_flags(ConsoleImpl & impl, ConsoleFlags flags, bool enable) noexcept
-{
-    if (flags == ConsoleFlags::eNone) { return; }
-    ConsoleFlags updated = ConsoleFlags::eNone;
-    {
-        std::scoped_lock lock {impl.m_mutex};
-        updated = enable ? (impl.m_flags |= flags) : (impl.m_flags &= ~flags);
-    }
-    impl.m_redirector.setMirrorToOriginal(has_flags(updated, ConsoleFlags::eMirrorOriginalStreams));
-    impl.m_redirector.setForwardParentStdin(has_flags(updated, ConsoleFlags::eForwardOriginalStdin));
 }
 
 } // namespace
@@ -468,20 +362,20 @@ void ConsoleImpl::write(std::string_view utf8_ansi, StreamKind stream) noexcept
     if (utf8_ansi.empty()) { return; }
     {
         std::scoped_lock lock {m_mutex};
-        write_unlocked(*this, utf8_ansi, stream);
+        this->writeUnlocked(utf8_ansi, stream);
     }
-    notify_wake_target<WakeTargetKind::eOutput>(*this);
+    this->notifyWakeTarget<WakeTargetKind::eOutput>();
 }
 
 void ConsoleImpl::writeLine(std::string_view utf8_ansi, StreamKind stream) noexcept
 {
     {
         std::scoped_lock lock {m_mutex};
-        if (not utf8_ansi.empty()) { write_unlocked(*this, utf8_ansi, stream); }
+        if (not utf8_ansi.empty()) { this->writeUnlocked(utf8_ansi, stream); }
         m_buffer.newline(stream);
         m_revision.store(m_buffer.getRevision(), std::memory_order_release);
     }
-    notify_wake_target<WakeTargetKind::eOutput>(*this);
+    this->notifyWakeTarget<WakeTargetKind::eOutput>();
 }
 
 void ConsoleImpl::clear(ConsoleClearFlags targets) noexcept
@@ -497,7 +391,7 @@ void ConsoleImpl::clear(ConsoleClearFlags targets) noexcept
         }
         if (clear_input) { m_editor.clear(); }
     }
-    if (clear_output) { notify_wake_target<WakeTargetKind::eOutput>(*this); }
+    if (clear_output) { this->notifyWakeTarget<WakeTargetKind::eOutput>(); }
 }
 
 std::error_code ConsoleImpl::attachStandardStreams(StandardStreamFlags streams) noexcept
@@ -540,12 +434,12 @@ ConsoleFlags ConsoleImpl::getFlags() const noexcept
 
 void ConsoleImpl::addFlags(ConsoleFlags flags) noexcept
 {
-    update_runtime_flags(*this, flags, true);
+    this->updateRuntimeFlags(flags, true);
 }
 
 void ConsoleImpl::removeFlags(ConsoleFlags flags) noexcept
 {
-    update_runtime_flags(*this, flags, false);
+    this->updateRuntimeFlags(flags, false);
 }
 
 StepReport ConsoleImpl::pump(std::size_t max_count) noexcept
@@ -585,9 +479,9 @@ std::error_code ConsoleImpl::submitLine(std::string_view utf8_line) noexcept
         std::scoped_lock lock {m_mutex};
         m_editor.pushHistory(utf8_line);
         m_submitted.push(utf8_line);
-        echo_submitted_line_unlocked(*this, utf8_line);
+        this->echoSubmittedLineUnlocked(utf8_line);
     }
-    return finish_submit_line(*this, utf8_line);
+    return this->finishSubmitLine(utf8_line);
 }
 
 std::optional<std::string> ConsoleImpl::tryPopSubmittedLine()
@@ -609,8 +503,8 @@ void ConsoleImpl::feedText(std::string_view utf8_text) noexcept
 void ConsoleImpl::feedKey(EditKey key) noexcept
 {
     switch (key) {
-        case EditKey::eEnter: { submit_editor_line(*this); } break;
-        case EditKey::eTab: { complete_editor_line(*this); } break;
+        case EditKey::eEnter: { this->submitEditorLine(); } break;
+        case EditKey::eTab: { this->completeEditorLine(); } break;
         default: {
             std::scoped_lock lock {m_mutex};
             m_editor.feedKey(key);
@@ -682,6 +576,123 @@ bool ConsoleImpl::syncReadBuffer(ReadBufferSyncTarget & target) const
     target.m_revision = current_rev;
     target.m_total_line_count = m_buffer.getTotalLineCount();
     return true;
+}
+
+template <WakeTargetKind kind>
+void ConsoleImpl::notifyWakeTarget() const noexcept
+{
+    AnyWakeableRef target {};
+    {
+        std::scoped_lock lock {m_callback_mutex};
+        target = std::get<std::to_underlying(kind)>(m_wake_targets);
+    }
+    target.wake();
+}
+
+void ConsoleImpl::writeUnlocked(std::string_view utf8_ansi, StreamKind stream) noexcept
+{
+    switch (stream) {
+        case StreamKind::eStdout: { m_stdout_parser.feed(utf8_ansi, stream, m_buffer); } break;
+        case StreamKind::eStderr: { m_stderr_parser.feed(utf8_ansi, stream, m_buffer); } break;
+        case StreamKind::eSystem:
+        case StreamKind::eInputEcho: {
+            AnsiStreamParser transient {};
+            transient.feed(utf8_ansi, stream, m_buffer);
+        } break;
+    }
+    m_revision.store(m_buffer.getRevision(), std::memory_order_release);
+}
+
+void ConsoleImpl::echoSubmittedLineUnlocked(std::string_view utf8_line) noexcept
+{
+    if (not has_flags(m_flags, ConsoleFlags::eEchoSubmittedInput)) { return; }
+    if (not m_prompt.empty()) {
+        m_buffer.appendText(
+            m_prompt,
+            TextStyle {.m_foreground = Color::indexed(k_prompt_color_index), .m_flags = TextStyleFlags::eBold},
+            StreamKind::eInputEcho);
+    }
+    if (not utf8_line.empty()) {
+        m_buffer.appendText(utf8_line, TextStyle {.m_foreground = Color::indexed(k_echo_color_index)}, StreamKind::eInputEcho);
+    }
+    m_buffer.newline(StreamKind::eInputEcho);
+    m_revision.store(m_buffer.getRevision(), std::memory_order_release);
+}
+
+void ConsoleImpl::invokeLineCallback(std::string_view utf8_line) const noexcept
+{
+    line_callback_t callback {};
+    {
+        std::scoped_lock lock {m_callback_mutex};
+        callback = m_line_callback;
+    }
+    if (not callback) { return; }
+    try { callback(utf8_line); } catch (...) {}
+}
+
+std::error_code ConsoleImpl::finishSubmitLine(std::string_view utf8_line) noexcept
+{
+    std::error_code ec {};
+    if (m_redirector.isAttached()) { ec = forward_line_to_stdin(m_redirector, utf8_line); }
+    this->invokeLineCallback(utf8_line);
+    this->notifyWakeTarget<WakeTargetKind::eInput>();
+    this->notifyWakeTarget<WakeTargetKind::eOutput>();
+    return ec;
+}
+
+void ConsoleImpl::submitEditorLine() noexcept
+{
+    std::array<char, k_stdin_stack_buffer_bytes> stack_buf {};
+    std::string heap_buf {};
+    std::optional<std::string_view> submitted {};
+    {
+        std::scoped_lock lock {m_mutex};
+        submitted = copy_input_line(m_editor.getInputView(), stack_buf, heap_buf);
+        if (not submitted) { return; }
+        m_editor.feedKey(EditKey::eEnter);
+        m_submitted.push(*submitted);
+        this->echoSubmittedLineUnlocked(*submitted);
+    }
+    (void)this->finishSubmitLine(*submitted);
+}
+
+void ConsoleImpl::completeEditorLine() noexcept
+{
+    completion_callback_t completer {};
+    {
+        std::scoped_lock lock {m_callback_mutex};
+        completer = m_completion_callback;
+    }
+    if (not completer) { return; }
+
+    std::array<char, k_stdin_stack_buffer_bytes> stack_buf {};
+    std::string heap_buf {};
+    std::optional<std::string_view> current_input {};
+    {
+        std::shared_lock lock {m_mutex};
+        current_input = copy_input_line(m_editor.getInputView(), stack_buf, heap_buf);
+    }
+    if (not current_input) { return; }
+
+    std::optional<std::string> completed {};
+    try { completed = completer(*current_input); }
+    catch (...) { return; }
+    if (not completed) { return; }
+
+    std::scoped_lock lock {m_mutex};
+    if (m_editor.getInputView() == *current_input) { m_editor.setText(*completed); }
+}
+
+void ConsoleImpl::updateRuntimeFlags(ConsoleFlags flags, bool enable) noexcept
+{
+    if (flags == ConsoleFlags::eNone) { return; }
+    ConsoleFlags updated = ConsoleFlags::eNone;
+    {
+        std::scoped_lock lock {m_mutex};
+        updated = enable ? (m_flags |= flags) : (m_flags &= ~flags);
+    }
+    m_redirector.setMirrorToOriginal(has_flags(updated, ConsoleFlags::eMirrorOriginalStreams));
+    m_redirector.setForwardParentStdin(has_flags(updated, ConsoleFlags::eForwardOriginalStdin));
 }
 
 } // namespace lcf::console::details
