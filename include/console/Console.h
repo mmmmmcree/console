@@ -12,6 +12,7 @@
 #include <console/utils/enum_flags.h>
 
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -40,9 +41,6 @@ public:
     using clock_t = std::chrono::steady_clock;
     using completion_callback_t = std::function<std::optional<std::string>(std::string_view)>;
     using line_callback_t = std::function<void(std::string_view)>;
-public:
-    [[nodiscard]] LCF_CONSOLE_API static StorageRequirements get_storage_requirements(const ConsoleOptions & options) noexcept;
-    [[nodiscard]] LCF_CONSOLE_API static std::expected<Console, std::error_code> create(const ConsoleOptions & options = {}) noexcept;
 public:
     LCF_CONSOLE_API ~Console() noexcept;
     Console() noexcept = default;
@@ -88,12 +86,29 @@ public:
     [[nodiscard]] LCF_CONSOLE_API ReadBuffer readLines(std::pmr::memory_resource & resource = *std::pmr::get_default_resource()) const;
 private:
     friend bool ReadBuffer::sync(const Console &);
+    friend std::expected<Console, std::error_code> make_console(const ConsoleOptions &) noexcept;
     struct ImplDeleter { LCF_CONSOLE_API void operator()(details::ConsoleImpl * impl_p) const noexcept; };
 private:
     explicit Console(std::unique_ptr<details::ConsoleImpl, ImplDeleter> impl_up) noexcept;
 private:
     std::unique_ptr<details::ConsoleImpl, ImplDeleter> m_impl_up {};
 };
+
+[[nodiscard]] LCF_CONSOLE_API std::expected<Console, std::error_code> make_console(const ConsoleOptions & options = {}) noexcept;
+[[nodiscard]] LCF_CONSOLE_API StorageRequirements get_storage_requirements(const ConsoleOptions & options) noexcept;
+
+template <typename Target>
+requires std::same_as<Target, Console> or std::same_as<Target, ReadBuffer>
+[[nodiscard]] StorageRequirements get_storage_requirements(const ConsoleOptions & options) noexcept
+{
+    if constexpr (std::same_as<Target, Console>) {
+        return get_storage_requirements(options);
+    } else {
+        return StorageRequirements::for_type<char>(options.getTextBufferBytes()) +
+            StorageRequirements::for_type<StyledRun>(options.getMaxRuns()) +
+            StorageRequirements::for_type<StyledLine>(options.getMaxLines());
+    }
+}
 
 [[nodiscard]] LCF_CONSOLE_API int version() noexcept;
 

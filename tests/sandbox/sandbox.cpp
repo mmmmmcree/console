@@ -155,7 +155,7 @@ void run_app_cli_loop(std::atomic<bool> & running, win::Display * wake_display_p
 
 int run_cli_smoke_test()
 {
-    auto expected_console = con::Console::create(
+    auto expected_console = con::make_console(
         con::ConsoleOptions {}.addFlags(con::ConsoleFlags::eEchoSubmittedInput));
     if (not expected_console) { return 1; }
     auto console = std::move(*expected_console);
@@ -399,8 +399,8 @@ int run_gui_mode(bool smoke_mode)
     if (not smoke_mode) {
         console_options.addFlags(con::ConsoleFlags::eMirrorOriginalStreams | con::ConsoleFlags::eForwardOriginalStdin);
     }
-    auto expected_console = con::Console::create(std::move(console_options));
-    if (not expected_console) { std::cerr << std::format("Console::create failed: {}\n", expected_console.error().message()); return 1; }
+    auto expected_console = con::make_console(std::move(console_options));
+    if (not expected_console) { std::cerr << std::format("make_console failed: {}\n", expected_console.error().message()); return 1; }
     session.m_console = std::move(*expected_console);
     session.m_console.setCompletionCallback(&complete_command);
 

@@ -27,8 +27,6 @@ public:
     using const_iterator = const StyledLine *;
     using iterator = const_iterator;
 public:
-    [[nodiscard]] LCF_CONSOLE_API static StorageRequirements get_storage_requirements(const ConsoleOptions & options) noexcept;
-public:
     ~ReadBuffer() noexcept = default;
     explicit ReadBuffer(std::pmr::memory_resource & resource = *std::pmr::get_default_resource()) noexcept :
         m_resource_p(std::addressof(resource)),

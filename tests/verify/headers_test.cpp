@@ -122,7 +122,9 @@ TEST(PublicApi, VersionConceptsColorPaletteAndOptions)
     EXPECT_TRUE(static_cast<bool>(console_options.getWakeTarget(con::WakeTargetKind::eInput)));
     EXPECT_EQ(console_options.getWakeTarget<con::WakeTargetKind::eOutput>(), con::AnyWakeableRef {output_wake});
     EXPECT_EQ(std::addressof(console_options.getMemoryResource()), std::pmr::get_default_resource());
-    EXPECT_GT(con::Console::get_storage_requirements(console_options).getSizeInBytes(), 0u);
+    EXPECT_GT(con::get_storage_requirements(console_options).getSizeInBytes(), 0u);
+    EXPECT_EQ(con::get_storage_requirements(console_options), con::get_storage_requirements<con::Console>(console_options));
+    EXPECT_GT(con::get_storage_requirements<con::ReadBuffer>(console_options).getSizeInBytes(), 0u);
 }
 
 TEST(Error, CustomErrorCategoryAndCodes)
@@ -133,8 +135,8 @@ TEST(Error, CustomErrorCategoryAndCodes)
     EXPECT_STREQ(ec.category().name(), "lcf.console");
     EXPECT_FALSE(ec.message().empty());
 
-    EXPECT_EQ(con::Console::create(con::ConsoleOptions {}.setMaxLines(0)).error(), con::errc::invalid_argument);
-    EXPECT_EQ(con::Console::create(con::ConsoleOptions {}.setTextBufferBytes(0)).error(), con::errc::invalid_argument);
+    EXPECT_EQ(con::make_console(con::ConsoleOptions {}.setMaxLines(0)).error(), con::errc::invalid_argument);
+    EXPECT_EQ(con::make_console(con::ConsoleOptions {}.setTextBufferBytes(0)).error(), con::errc::invalid_argument);
 }
 
 TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
@@ -143,7 +145,7 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
     console_options.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(8192).setHistoryCapacity(16).setMaxInputBytes(256).setSubmittedQueueCapacity(16)
         .addFlags(con::ConsoleFlags::eEchoSubmittedInput);
 
-    const auto req = con::Console::get_storage_requirements(console_options) + con::ReadBuffer::get_storage_requirements(console_options);
+    const auto req = con::get_storage_requirements(console_options) + con::get_storage_requirements<con::ReadBuffer>(console_options);
     std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment() + 2048u);
     std::pmr::monotonic_buffer_resource mono {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     CountingResource counting {&mono};
@@ -152,7 +154,7 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
     con::ReadBuffer read_buffer {counting};
     EXPECT_EQ(std::addressof(read_buffer.getMemoryResource()), &counting);
     read_buffer.reserve(console_options);
-    auto expected_console = con::Console::create(std::move(console_options));
+    auto expected_console = con::make_console(std::move(console_options));
     ASSERT_TRUE(expected_console.has_value()) << expected_console.error().message();
     auto console = std::move(*expected_console);
     EXPECT_GT(counting.getAllocCount(), 0u);
@@ -186,7 +188,7 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
 
 TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
 {
-    auto expected_console = con::Console::create(con::ConsoleOptions {}.setMaxLines(32).setTextBufferBytes(4096));
+    auto expected_console = con::make_console(con::ConsoleOptions {}.setMaxLines(32).setTextBufferBytes(4096));
     ASSERT_TRUE(expected_console.has_value());
     auto console = std::move(*expected_console);
 
@@ -276,7 +278,7 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
 TEST(LineEditor, Utf8NavigationHistoryCompletionAndSubmittedQueue)
 {
     CountingWakeable input_wake {};
-    auto expected_console = con::Console::create(
+    auto expected_console = con::make_console(
         con::ConsoleOptions {}.setHistoryCapacity(8).setWakeTarget<con::WakeTargetKind::eInput>(input_wake));
     ASSERT_TRUE(expected_console.has_value());
     auto console = std::move(*expected_console);
@@ -326,7 +328,7 @@ TEST(LineEditor, Utf8NavigationHistoryCompletionAndSubmittedQueue)
     EXPECT_EQ(console.copyInputState().getText(), "draft");
 
     // Verify UTF-8 boundary truncation and StringRing wraparound eviction + empty submission.
-    auto bounded = con::Console::create(
+    auto bounded = con::make_console(
         con::ConsoleOptions {}.setMaxInputBytes(5).setHistoryCapacity(2).setSubmittedQueueCapacity(2));
     ASSERT_TRUE(bounded.has_value());
     bounded->feedText("a中b"); // "a" (1) + "中" (3) + "b" (1) = 5 bytes
@@ -347,7 +349,7 @@ TEST(LineEditor, Utf8NavigationHistoryCompletionAndSubmittedQueue)
 
 TEST(IoPump, WaitUntilWakesImmediatelyOnWakeAndStop)
 {
-    auto expected_console = con::Console::create();
+    auto expected_console = con::make_console();
     ASSERT_TRUE(expected_console.has_value());
     auto console = std::move(*expected_console);
 
@@ -390,7 +392,7 @@ TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
     con::ConsoleOptions console_options;
     console_options.addFlags(con::ConsoleFlags::eEchoSubmittedInput)
         .setWakeTarget<con::WakeTargetKind::eOutput>(output_wake);
-    auto expected_console = con::Console::create(std::move(console_options));
+    auto expected_console = con::make_console(std::move(console_options));
     ASSERT_TRUE(expected_console.has_value());
     auto console = std::move(*expected_console);
 
@@ -464,7 +466,7 @@ TEST(IoRedirect, ExternalDriverThreadDrainsHighVolumeFloodNoDeadlock)
 {
     con::ConsoleOptions console_options;
     console_options.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(16384);
-    auto expected_console = con::Console::create(std::move(console_options));
+    auto expected_console = con::make_console(std::move(console_options));
     ASSERT_TRUE(expected_console.has_value());
     auto console = std::move(*expected_console);
     ASSERT_FALSE(static_cast<bool>(console.attachStandardStreams(con::StandardStreamFlags::eStdout)));

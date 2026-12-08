@@ -63,5 +63,7 @@ using lcf::console::StepReport;
 using lcf::console::ConsoleOptions;
 using lcf::console::ReadBuffer;
 using lcf::console::Console;
+using lcf::console::make_console;
+using lcf::console::get_storage_requirements;
 
 } // namespace lcf::console

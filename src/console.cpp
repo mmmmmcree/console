@@ -126,13 +126,6 @@ namespace {
 constexpr int k_library_version = 1;
 } // namespace
 
-StorageRequirements ReadBuffer::get_storage_requirements(const ConsoleOptions & options) noexcept
-{
-    return StorageRequirements::for_type<char>(options.getTextBufferBytes()) +
-        StorageRequirements::for_type<StyledRun>(options.getMaxRuns()) +
-        StorageRequirements::for_type<StyledLine>(options.getMaxLines());
-}
-
 ReadBuffer & ReadBuffer::operator=(ReadBuffer && other) noexcept
 {
     if (this == &other) { return *this; }
@@ -179,18 +172,6 @@ void Console::ImplDeleter::operator()(details::ConsoleImpl * impl_p) const noexc
     details::ConsoleImpl::destroy(impl_p);
 }
 
-StorageRequirements Console::get_storage_requirements(const ConsoleOptions & options) noexcept
-{
-    return details::ConsoleImpl::storage_requirements(options);
-}
-
-std::expected<Console, std::error_code> Console::create(const ConsoleOptions & options) noexcept
-{
-    auto impl_result = details::ConsoleImpl::create(options);
-    if (not impl_result) { return std::unexpected(impl_result.error()); }
-    return Console {std::unique_ptr<details::ConsoleImpl, ImplDeleter> {*impl_result}};
-}
-
 Console::Console(std::unique_ptr<details::ConsoleImpl, ImplDeleter> impl_up) noexcept : m_impl_up(std::move(impl_up)) {}
 Console::~Console() noexcept = default;
 Console::Console(Console &&) noexcept = default;
@@ -233,6 +214,18 @@ ReadBuffer Console::readLines(std::pmr::memory_resource & resource) const
     ReadBuffer buffer {resource};
     (void)buffer.sync(*this);
     return buffer;
+}
+
+std::expected<Console, std::error_code> make_console(const ConsoleOptions & options) noexcept
+{
+    auto impl_result = details::ConsoleImpl::create(options);
+    if (not impl_result) { return std::unexpected(impl_result.error()); }
+    return Console {std::unique_ptr<details::ConsoleImpl, Console::ImplDeleter> {*impl_result}};
+}
+
+StorageRequirements get_storage_requirements(const ConsoleOptions & options) noexcept
+{
+    return details::ConsoleImpl::storage_requirements(options);
 }
 
 int version() noexcept { return k_library_version; }
