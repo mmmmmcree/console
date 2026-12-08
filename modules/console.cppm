@@ -46,7 +46,6 @@ using lcf::console::ConsoleClearFlags;
 using lcf::console::WakeTargetKind;
 using lcf::console::ColorKind;
 using lcf::console::TextStyleFlags;
-using lcf::console::StepStatus;
 using lcf::console::EditKey;
 
 using lcf::console::Rgb;
@@ -58,7 +57,6 @@ using lcf::console::InputState;
 using lcf::console::ConsoleSnapshot;
 using lcf::console::StorageRequirements;
 using lcf::console::operator+;
-using lcf::console::StepReport;
 
 using lcf::console::ConsoleOptions;
 using lcf::console::ReadBuffer;

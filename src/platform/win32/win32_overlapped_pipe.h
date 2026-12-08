@@ -5,8 +5,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <string_view>
+#include <system_error>
 
 namespace lcf::console::details {
 
@@ -26,7 +28,7 @@ struct PipeHandlePair
     HANDLE m_write = nullptr;
 };
 
-[[nodiscard]] std::optional<PipeHandlePair> create_overlapped_pipe_pair() noexcept;
+[[nodiscard]] std::expected<PipeHandlePair, std::error_code> create_overlapped_pipe_pair() noexcept;
 
 class OverlappedPipeReader
 {
@@ -38,7 +40,7 @@ public:
     OverlappedPipeReader(OverlappedPipeReader &&) = delete;
     OverlappedPipeReader & operator=(OverlappedPipeReader &&) = delete;
 public:
-    [[nodiscard]] bool init(HANDLE read_handle) noexcept;
+    [[nodiscard]] std::error_code init(HANDLE read_handle) noexcept;
     void arm() noexcept;
     [[nodiscard]] bool isReady() const noexcept;
     [[nodiscard]] bool waitPending(DWORD timeout_ms) const noexcept;

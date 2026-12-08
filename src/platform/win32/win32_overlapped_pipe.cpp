@@ -1,5 +1,7 @@
 #include "platform/win32/win32_overlapped_pipe.h"
 
+#include <console/error.h>
+
 #include <atomic>
 #include <cstdio>
 #include <utility>
@@ -11,30 +13,37 @@ namespace {
 constexpr std::size_t k_pipe_name_buffer_chars = 96u;
 constexpr DWORD k_pipe_buffer_bytes = 65536u;
 
-struct UniqueHandle
+class UniqueHandle
 {
+public:
     ~UniqueHandle() noexcept { this->reset(); }
     explicit UniqueHandle(HANDLE handle = nullptr) noexcept : m_handle(handle) {}
     UniqueHandle(const UniqueHandle &) = delete;
     UniqueHandle & operator=(const UniqueHandle &) = delete;
-
-    bool isValid() const noexcept { return m_handle != nullptr and m_handle != INVALID_HANDLE_VALUE; }
-    HANDLE get() const noexcept { return m_handle; }
-    HANDLE release() noexcept { return std::exchange(m_handle, nullptr); }
+public:
+    [[nodiscard]] bool isValid() const noexcept { return m_handle != nullptr and m_handle != INVALID_HANDLE_VALUE; }
+    [[nodiscard]] HANDLE get() const noexcept { return m_handle; }
+    [[nodiscard]] HANDLE release() noexcept { return std::exchange(m_handle, nullptr); }
     void reset() noexcept
     {
         if (this->isValid()) { CloseHandle(m_handle); }
         m_handle = nullptr;
     }
-
+private:
     HANDLE m_handle = nullptr;
 };
+
+[[nodiscard]] std::error_code last_win32_error(DWORD code = GetLastError()) noexcept
+{
+    if (code != ERROR_SUCCESS) { return {static_cast<int>(code), std::system_category()}; }
+    return make_error_code(errc::io_redirect_failed);
+}
 
 void cancel_pending_io(HANDLE handle, OVERLAPPED & overlapped) noexcept;
 
 } // namespace
 
-std::optional<PipeHandlePair> create_overlapped_pipe_pair() noexcept
+std::expected<PipeHandlePair, std::error_code> create_overlapped_pipe_pair() noexcept
 {
     static std::atomic<std::uint64_t> s_next_sequence {1u};
     const std::uint64_t sequence = s_next_sequence.fetch_add(1u, std::memory_order_relaxed);
@@ -47,24 +56,25 @@ std::optional<PipeHandlePair> create_overlapped_pipe_pair() noexcept
         PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
         PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
         1u, k_pipe_buffer_bytes, k_pipe_buffer_bytes, 0u, nullptr)};
-    if (not server_handle.isValid()) { return std::nullopt; }
+    if (not server_handle.isValid()) { return std::unexpected(last_win32_error()); }
 
     UniqueHandle connect_event {CreateEventW(nullptr, TRUE, FALSE, nullptr)};
-    if (not connect_event.isValid()) { return std::nullopt; }
+    if (not connect_event.isValid()) { return std::unexpected(last_win32_error()); }
 
     OVERLAPPED connect_overlapped {};
     connect_overlapped.hEvent = connect_event.get();
     const BOOL connected_now = ConnectNamedPipe(server_handle.get(), &connect_overlapped);
     const DWORD connect_error = connected_now ? ERROR_SUCCESS : GetLastError();
     if (not connected_now and connect_error != ERROR_IO_PENDING and connect_error != ERROR_PIPE_CONNECTED) {
-        return std::nullopt;
+        return std::unexpected(last_win32_error(connect_error));
     }
 
     UniqueHandle client_handle {CreateFileW(
         pipe_name.data(), GENERIC_WRITE, 0u, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
     if (not client_handle.isValid()) {
+        const std::error_code ec = last_win32_error();
         cancel_pending_io(server_handle.get(), connect_overlapped);
-        return std::nullopt;
+        return std::unexpected(ec);
     }
 
     if (connect_error == ERROR_IO_PENDING) {
@@ -74,15 +84,15 @@ std::optional<PipeHandlePair> create_overlapped_pipe_pair() noexcept
     return PipeHandlePair {.m_read = server_handle.release(), .m_write = client_handle.release()};
 }
 
-bool OverlappedPipeReader::init(HANDLE read_handle) noexcept
+std::error_code OverlappedPipeReader::init(HANDLE read_handle) noexcept
 {
     m_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (not m_event) { return false; }
+    if (not m_event) { return last_win32_error(); }
     m_read_handle = read_handle;
     m_immediate_bytes = 0;
     m_state = OverlappedPipeState::eIdle;
     this->arm();
-    return true;
+    return {};
 }
 
 void OverlappedPipeReader::arm() noexcept

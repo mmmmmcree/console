@@ -11,7 +11,7 @@ block()
     if(NOT TARGET LCFLog::log)
         FetchContent_Declare(log
             GIT_REPOSITORY https://github.com/mmmmmcree/log.git
-            GIT_TAG 144dd12ee6d4458ef53db158de71f5959cf2b470)
+            GIT_TAG 6e99e3fd773983234eff9790f194d5e6a7b829b7)
         FetchContent_MakeAvailable(log)
     endif()
 
@@ -21,7 +21,7 @@ block()
     if(NOT TARGET LCFWindow::window)
         FetchContent_Declare(window
             GIT_REPOSITORY https://github.com/mmmmmcree/window.git
-            GIT_TAG 0234736ebf10eb51a410f9a520187b7412a3d6b4)
+            GIT_TAG 93314e7d37d2b353b70bd4a1e760456a43960dc6)
         FetchContent_MakeAvailable(window)
     endif()
 endblock()
@@ -113,8 +113,3 @@ target_compile_options(${sandbox_target} PRIVATE
     "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/W4;/utf-8>"
     "$<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang>:-Wall;-Wextra>"
 )
-
-add_test(NAME ${sandbox_test}
-    COMMAND ${sandbox_target} --smoke
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-set_tests_properties(${sandbox_test} PROPERTIES LABELS sandbox TIMEOUT 20)

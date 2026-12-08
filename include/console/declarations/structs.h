@@ -11,7 +11,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <system_error>
 
 LCF_CONSOLE_EXPORT
 namespace lcf::console {
@@ -193,41 +192,5 @@ struct StorageRequirements
 };
 
 [[nodiscard]] constexpr StorageRequirements operator+(StorageRequirements left, StorageRequirements right) noexcept { return left += right; }
-
-class StepReport
-{
-public:
-    ~StepReport() noexcept = default;
-    StepReport() noexcept = default;
-    StepReport(const StepReport &) noexcept = default;
-    StepReport(StepReport &&) noexcept = default;
-    StepReport & operator=(const StepReport &) noexcept = default;
-    StepReport & operator=(StepReport &&) noexcept = default;
-public:
-    [[nodiscard]] static StepReport make_from_idle() noexcept { return {}; }
-    [[nodiscard]] static StepReport make_from_succeeded(std::uint64_t count = 1) noexcept { return {StepStatus::eSucceeded, count, {}}; }
-    [[nodiscard]] static StepReport make_from_stopped(std::uint64_t count = 0) noexcept { return {StepStatus::eStopped, count, {}}; }
-    [[nodiscard]] static StepReport make_from_error_code(std::error_code ec, std::uint64_t count = 0) noexcept
-    {
-        if (ec) { return {StepStatus::eFailed, count, ec}; }
-        return {count != 0u ? StepStatus::eSucceeded : StepStatus::eIdle, count, ec};
-    }
-public:
-    [[nodiscard]] StepStatus getStatus() const noexcept { return m_status; }
-    [[nodiscard]] bool isIdle() const noexcept { return m_status == StepStatus::eIdle; }
-    [[nodiscard]] bool isSucceeded() const noexcept { return m_status == StepStatus::eSucceeded; }
-    [[nodiscard]] bool isStopped() const noexcept { return m_status == StepStatus::eStopped; }
-    [[nodiscard]] bool isFailed() const noexcept { return m_status == StepStatus::eFailed; }
-    [[nodiscard]] std::uint64_t getCount() const noexcept { return m_count; }
-    [[nodiscard]] std::error_code getErrorCode() const noexcept { return m_error_code; }
-    [[nodiscard]] bool operator==(const StepReport &) const noexcept = default;
-private:
-    StepReport(StepStatus status, std::uint64_t count, std::error_code ec) noexcept :
-        m_status(status), m_count(count), m_error_code(ec) {}
-private:
-    StepStatus m_status = StepStatus::eIdle;
-    std::uint64_t m_count = 0;
-    std::error_code m_error_code {};
-};
 
 } // namespace lcf::console

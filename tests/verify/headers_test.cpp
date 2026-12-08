@@ -95,13 +95,6 @@ TEST(PublicApi, VersionConceptsColorPaletteAndOptions)
         opts.setMaxLines(32u).addRedirectStreams(con::StandardStreamFlags::eAll).addFlags(con::ConsoleFlags::eEchoSubmittedInput);
         return opts.getMaxLines() == 32u and opts.getRedirectStreams() == con::StandardStreamFlags::eAll;
     }());
-    EXPECT_TRUE(con::StepReport::make_from_idle().isIdle());
-    EXPECT_EQ(con::StepReport::make_from_succeeded(3u).getCount(), 3u);
-    EXPECT_EQ(con::StepReport::make_from_succeeded(3u), con::StepReport::make_from_succeeded(3u));
-    EXPECT_TRUE(con::StepReport::make_from_stopped().isStopped());
-    EXPECT_TRUE(con::StepReport::make_from_error_code({}, 0u).isIdle());
-    EXPECT_TRUE(con::StepReport::make_from_error_code({}, 2u).isSucceeded());
-    EXPECT_TRUE(con::StepReport::make_from_error_code(con::make_error_code(con::errc::io_write_failed), 2u).isFailed());
 
     con::ConsoleOptions console_options {};
     EXPECT_EQ(console_options.getMaxLines(), con::config::k_default_max_lines);
@@ -353,8 +346,8 @@ TEST(IoPump, WaitUntilWakesImmediatelyOnWakeAndStop)
     ASSERT_TRUE(expected_console.has_value());
     auto console = std::move(*expected_console);
 
-    EXPECT_TRUE(console.driveOne().isIdle());
-    EXPECT_TRUE(console.pump(0u).isIdle());
+    EXPECT_FALSE(console.drainReadyIo());
+    EXPECT_FALSE(console.hasPendingIo());
     EXPECT_TRUE(console.canWait());
 
     std::atomic<bool> entered_wait {false};
@@ -380,10 +373,16 @@ TEST(IoPump, WaitUntilWakesImmediatelyOnWakeAndStop)
     console.writeLine("wake-cleared");
     EXPECT_EQ(output_wake.m_wakes.load(), 1);
 
+    console.wake();
+    EXPECT_FALSE(console.hasPendingIo());
+    EXPECT_FALSE(console.canWait());
+    EXPECT_FALSE(console.drainReadyIo());
+    EXPECT_TRUE(console.canWait());
+
     console.requestStop();
     EXPECT_TRUE(console.isStopRequested());
     EXPECT_FALSE(console.canWait());
-    EXPECT_TRUE(console.pump().isStopped());
+    EXPECT_FALSE(console.drainReadyIo());
 }
 
 TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
@@ -409,11 +408,13 @@ TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
     std::cout << "stdout-banner\n";
     std::cerr << "stderr-notice\n";
 
-    // Wait via platform waitUntil/pump with ZERO background console threads.
+    // Wait via platform waitUntil/drainReadyIo with ZERO background console threads.
+    bool drained_any = false;
     ASSERT_TRUE(wait_for_condition([&] {
-        (void)console.pump();
+        if (console.drainReadyIo()) { drained_any = true; }
         return console.getSnapshot().getLineCount() >= 2u;
     }));
+    EXPECT_TRUE(drained_any);
     EXPECT_GT(output_wake.m_wakes.load(), 0);
 
     std::string received_from_cin;
@@ -429,14 +430,14 @@ TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
 
     ASSERT_FALSE(static_cast<bool>(console.submitLine("/ping 42")));
     ASSERT_TRUE(wait_for_condition([&] {
-        (void)console.pump();
+        console.drainReadyIo();
         return reader_done.load(std::memory_order_acquire);
     }));
     cli_thread.join();
     EXPECT_EQ(received_from_cin, "/ping 42");
 
     ASSERT_TRUE(wait_for_condition([&] {
-        (void)console.pump();
+        console.drainReadyIo();
         const std::size_t line_count = console.getSnapshot().getLineCount();
         for (std::size_t i = 0; i < line_count; ++i) {
             if (console.copyLineText(i) == "CLI got: /ping 42") { return true; }
@@ -471,14 +472,13 @@ TEST(IoRedirect, ExternalDriverThreadDrainsHighVolumeFloodNoDeadlock)
     auto console = std::move(*expected_console);
     ASSERT_FALSE(static_cast<bool>(console.attachStandardStreams(con::StandardStreamFlags::eStdout)));
 
-    // Drive Console externally from a dedicated thread via pump() + waitUntil().
+    // Drive Console externally from a dedicated thread via drainReadyIo() + waitUntil().
     std::thread driver_thread([&] {
         while (not console.isStopRequested()) {
-            const auto report = console.pump();
-            if (report.isStopped()) { break; }
+            console.drainReadyIo();
             if (console.canWait()) { (void)console.waitUntil(); }
         }
-        (void)console.pump();
+        console.drainReadyIo();
     });
 
     for (int i = 0; i < 4000; ++i) {

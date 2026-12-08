@@ -17,7 +17,6 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
-#include <limits>
 #include <memory>
 #include <memory_resource>
 #include <optional>
@@ -29,11 +28,12 @@ LCF_CONSOLE_EXPORT
 namespace lcf::console {
 
 namespace details {
+struct ConsoleAccess;
 struct ConsoleImpl;
 } // namespace details
 
 // Zero-thread externally driven console core.
-// When standard streams are attached, drive driveOne()/pump()/waitUntil() from a dedicated
+// When standard streams are attached, drive drainReadyIo()/waitUntil() from a dedicated
 // host thread or event loop distinct from heavy stdout/stderr writers so OS pipe buffers stay drained.
 class Console
 {
@@ -60,11 +60,10 @@ public:
     [[nodiscard]] LCF_CONSOLE_API ConsoleFlags getFlags() const noexcept;
     LCF_CONSOLE_API void addFlags(ConsoleFlags flags) noexcept;
     LCF_CONSOLE_API void removeFlags(ConsoleFlags flags) noexcept;
-    [[nodiscard]] LCF_CONSOLE_API StepReport driveOne() noexcept;
-    [[nodiscard]] LCF_CONSOLE_API StepReport pump(std::size_t max_count = std::numeric_limits<std::size_t>::max()) noexcept;
+    LCF_CONSOLE_API bool drainReadyIo() noexcept;
     [[nodiscard]] LCF_CONSOLE_API std::error_code waitUntil(clock_t::time_point deadline = clock_t::time_point::max()) noexcept;
     [[nodiscard]] LCF_CONSOLE_API bool canWait() const noexcept;
-    [[nodiscard]] LCF_CONSOLE_API bool hasPending() const noexcept;
+    [[nodiscard]] LCF_CONSOLE_API bool hasPendingIo() const noexcept;
     LCF_CONSOLE_API void wake() noexcept;
     LCF_CONSOLE_API void requestStop() noexcept;
     [[nodiscard]] LCF_CONSOLE_API bool isStopRequested() const noexcept;
@@ -86,7 +85,7 @@ public:
     [[nodiscard]] LCF_CONSOLE_API ReadBuffer readLines(std::pmr::memory_resource & resource = *std::pmr::get_default_resource()) const;
 private:
     friend bool ReadBuffer::sync(const Console &);
-    friend std::expected<Console, std::error_code> make_console(const ConsoleOptions &) noexcept;
+    friend struct details::ConsoleAccess;
     struct ImplDeleter { LCF_CONSOLE_API void operator()(details::ConsoleImpl * impl_p) const noexcept; };
 private:
     explicit Console(std::unique_ptr<details::ConsoleImpl, ImplDeleter> impl_up) noexcept;

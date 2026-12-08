@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -63,23 +64,24 @@ inline void flush_standard_output_streams() noexcept
     std::fflush(stderr);
 }
 
-[[nodiscard]] inline FILE * standard_output_c_stream(std::size_t channel_index) noexcept
+// Redirected pipes default to full buffering in C stdio; disable buffering so writes enter pipes immediately.
+inline void disable_standard_output_buffering(std::size_t channel_index) noexcept
 {
-    const std::array<FILE *, k_output_channel_count> streams {stdout, stderr};
-    return streams[channel_index];
+    const std::array<std::FILE *, k_output_channel_count> streams {stdout, stderr};
+    (void)std::setvbuf(streams[channel_index], nullptr, _IONBF, 0);
 }
 
-template <typename Rep>
-[[nodiscard]] Rep compute_wait_timeout_ms(
+template <std::integral TimeoutRep>
+[[nodiscard]] TimeoutRep compute_wait_timeout_ms(
     IoRedirector::clock_t::time_point deadline,
-    Rep infinite_value,
+    TimeoutRep infinite_value,
     std::int64_t max_finite_ms) noexcept
 {
     if (deadline == IoRedirector::clock_t::time_point::max()) { return infinite_value; }
     const auto now = IoRedirector::clock_t::now();
-    if (deadline <= now) { return static_cast<Rep>(0); }
+    if (deadline <= now) { return static_cast<TimeoutRep>(0); }
     const std::int64_t remaining_ms = std::chrono::ceil<std::chrono::milliseconds>(deadline - now).count();
-    return static_cast<Rep>(std::min(remaining_ms, max_finite_ms));
+    return static_cast<TimeoutRep>(std::min(remaining_ms, max_finite_ms));
 }
 
 } // namespace lcf::console::details

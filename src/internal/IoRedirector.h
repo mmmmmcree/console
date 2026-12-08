@@ -1,14 +1,38 @@
 #pragma once
 
 #include <console/declarations/enums.h>
+#include <console/utils/enum_flags.h>
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <string_view>
 #include <system_error>
+#include <utility>
+
+namespace lcf::console::details {
+
+enum class IoStateFlags : std::uint8_t
+{
+    eNone = 0x0u,
+    eMirrorOriginalStreams = std::to_underlying(ConsoleFlags::eMirrorOriginalStreams),
+    eForwardOriginalStdin = std::to_underlying(ConsoleFlags::eForwardOriginalStdin),
+    eBehaviorMask = eMirrorOriginalStreams | eForwardOriginalStdin,
+    eAttached = 0x1u << 2,
+    eWakePending = 0x1u << 3,
+};
+
+} // namespace lcf::console::details
+
+namespace lcf::console {
+
+template <>
+inline constexpr bool is_enum_flags_v<details::IoStateFlags> = true;
+
+} // namespace lcf::console
 
 namespace lcf::console::details {
 
@@ -17,15 +41,15 @@ struct IoRedirectCallbacks
     void emitOutput(StreamKind stream, std::string_view chunk) const noexcept
     { if (m_on_output) { m_on_output(stream, chunk); } }
 
-    void emitParentStdin(std::string_view line) const noexcept
-    { if (m_on_parent_stdin) { m_on_parent_stdin(line); } }
+    void emitOriginalStdin(std::string_view line) const noexcept
+    { if (m_on_original_stdin) { m_on_original_stdin(line); } }
 
     std::move_only_function<void(StreamKind, std::string_view) const noexcept> m_on_output {};
-    std::move_only_function<void(std::string_view) const noexcept> m_on_parent_stdin {};
+    std::move_only_function<void(std::string_view) const noexcept> m_on_original_stdin {};
 };
 
 // Zero-thread externally driven OS stream redirector and wakeup primitive.
-// Implemented per platform without virtual dispatch via private PlatformState composition.
+// Implemented per platform without virtual dispatch via encapsulated Backend.
 class IoRedirector
 {
 public:
@@ -38,30 +62,26 @@ public:
 public:
     [[nodiscard]] std::error_code attach(StandardStreamFlags streams, ConsoleFlags behavior_flags, IoRedirectCallbacks callbacks) noexcept;
     void detach() noexcept;
-    [[nodiscard]] bool isAttached() const noexcept { return m_attached.load(std::memory_order_acquire); }
-    void setMirrorToOriginal(bool enabled) noexcept { m_mirror.store(enabled, std::memory_order_release); }
-    void setForwardParentStdin(bool enabled) noexcept { m_forward_parent_stdin.store(enabled, std::memory_order_release); }
+    [[nodiscard]] bool isAttached() const noexcept
+    { return has_flags(static_cast<IoStateFlags>(m_state.load(std::memory_order_acquire)), IoStateFlags::eAttached); }
+    void addFlags(ConsoleFlags flags) noexcept
+    { m_state.fetch_or(static_cast<std::uint8_t>(std::to_underlying(flags) & std::to_underlying(IoStateFlags::eBehaviorMask)), std::memory_order_acq_rel); }
+    void removeFlags(ConsoleFlags flags) noexcept
+    { m_state.fetch_and(static_cast<std::uint8_t>(~(std::to_underlying(flags) & std::to_underlying(IoStateFlags::eBehaviorMask))), std::memory_order_acq_rel); }
     [[nodiscard]] std::error_code writeStdin(std::string_view utf8_bytes) noexcept;
-
-    [[nodiscard]] bool pollOne() noexcept;
-    [[nodiscard]] bool hasPending() const noexcept;
+    bool drainReadyIo() noexcept;
+    [[nodiscard]] bool hasPendingIo() const noexcept;
+    [[nodiscard]] bool canWait() const noexcept;
     [[nodiscard]] std::error_code waitUntil(clock_t::time_point deadline) noexcept;
     void wake() noexcept;
-    [[nodiscard]] bool consumeWakeFlag() noexcept;
 private:
-    struct PlatformState;
-    [[nodiscard]] bool isForwardingParentStdin() const noexcept
-    { return m_parent_stdin_available and m_forward_parent_stdin.load(std::memory_order_acquire); }
+    class Backend;
 private:
     IoRedirectCallbacks m_callbacks {};
-    std::atomic<bool> m_attached {false};
-    std::atomic<bool> m_mirror {false};
-    std::atomic<bool> m_forward_parent_stdin {false};
-    std::atomic<bool> m_wake_flag {false};
+    std::atomic<std::uint8_t> m_state {0u};
     StandardStreamFlags m_active_streams = StandardStreamFlags::eNone;
-    bool m_parent_stdin_available = false;
     std::mutex m_stdin_mutex {};
-    std::unique_ptr<PlatformState> m_platform_up {};
+    std::unique_ptr<Backend> m_backend_up {};
 };
 
 } // namespace lcf::console::details
