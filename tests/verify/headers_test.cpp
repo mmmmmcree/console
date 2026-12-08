@@ -91,11 +91,19 @@ TEST(PublicApi, VersionConceptsColorPaletteAndOptions)
     con::ConsoleOptions console_options {};
     EXPECT_EQ(console_options.getMaxLines(), con::config::k_default_max_lines);
     EXPECT_EQ(console_options.getFlags(), con::config::k_default_console_flags);
-    EXPECT_TRUE(con::has_flags(console_options.getFlags(), con::ConsoleFlags::eEchoSubmittedInput | con::ConsoleFlags::eMirrorOriginalStreams));
+    EXPECT_EQ(console_options.getFlags(), con::ConsoleFlags::eNone);
     EXPECT_FALSE(con::has_flags(console_options.getFlags(), con::ConsoleFlags::eRedirectStdout));
-    console_options.addFlags(con::ConsoleFlags::eRedirectAllStandardStreams).removeFlags(con::ConsoleFlags::eForwardOriginalStdin);
+    console_options.addFlags(con::ConsoleFlags::eRedirectAllStandardStreams)
+        .addFlags(con::ConsoleFlags::eEchoSubmittedInput | con::ConsoleFlags::eMirrorOriginalStreams);
     EXPECT_TRUE(con::has_flags(console_options.getFlags(), con::ConsoleFlags::eRedirectAllStandardStreams));
+    EXPECT_TRUE(con::has_flags(console_options.getFlags(), con::ConsoleFlags::eEchoSubmittedInput | con::ConsoleFlags::eMirrorOriginalStreams));
     EXPECT_FALSE(con::has_flags(console_options.getFlags(), con::ConsoleFlags::eForwardOriginalStdin));
+    CountingWakeable output_wake {};
+    CountingWakeable input_wake {};
+    console_options.setWakeTarget<con::WakeTargetKind::eOutput>(output_wake)
+        .setWakeTarget(con::WakeTargetKind::eInput, input_wake);
+    EXPECT_TRUE(static_cast<bool>(console_options.getWakeTarget<con::WakeTargetKind::eOutput>()));
+    EXPECT_TRUE(static_cast<bool>(console_options.getWakeTarget(con::WakeTargetKind::eInput)));
     EXPECT_EQ(std::addressof(console_options.getMemoryResource()), std::pmr::get_default_resource());
     EXPECT_GT(console_options.getStorageRequirements().getSizeInBytes(), 0u);
     EXPECT_EQ(console_options.getStorageRequirements().getSizeInBytes(), con::Console::get_storage_requirements(console_options).getSizeInBytes());
@@ -116,7 +124,8 @@ TEST(Error, CustomErrorCategoryAndCodes)
 TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
 {
     con::ConsoleOptions console_options;
-    console_options.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(8192).setHistoryCapacity(16).setMaxInputBytes(256).setSubmittedQueueCapacity(16);
+    console_options.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(8192).setHistoryCapacity(16).setMaxInputBytes(256).setSubmittedQueueCapacity(16)
+        .addFlags(con::ConsoleFlags::eEchoSubmittedInput);
 
     const auto req = console_options.getStorageRequirements() + con::ReadBuffer::get_storage_requirements(console_options);
     std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment() + 2048u);
@@ -254,7 +263,7 @@ TEST(LineEditor, Utf8NavigationHistoryCompletionAndSubmittedQueue)
 {
     CountingWakeable input_wake {};
     auto expected_console = con::Console::create(
-        con::ConsoleOptions {}.setHistoryCapacity(8).setWakeTarget(input_wake, con::WakeTargetKind::eInput));
+        con::ConsoleOptions {}.setHistoryCapacity(8).setWakeTarget<con::WakeTargetKind::eInput>(input_wake));
     ASSERT_TRUE(expected_console.has_value());
     auto console = std::move(*expected_console);
 
@@ -350,6 +359,14 @@ TEST(IoPump, WaitUntilWakesImmediatelyOnWakeAndStop)
     driver_thread.join();
     EXPECT_TRUE(woke_quickly.load(std::memory_order_acquire));
 
+    CountingWakeable output_wake {};
+    console.setWakeTarget<con::WakeTargetKind::eOutput>(output_wake);
+    console.writeLine("wake-check");
+    EXPECT_EQ(output_wake.m_wakes.load(), 1);
+    console.setWakeTarget(con::WakeTargetKind::eOutput, con::AnyWakeableRef {});
+    console.writeLine("wake-cleared");
+    EXPECT_EQ(output_wake.m_wakes.load(), 1);
+
     console.requestStop();
     EXPECT_TRUE(console.isStopRequested());
     EXPECT_FALSE(console.canWait());
@@ -360,8 +377,8 @@ TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
 {
     CountingWakeable output_wake {};
     con::ConsoleOptions console_options;
-    console_options.removeFlags(con::ConsoleFlags::eMirrorOriginalStreams | con::ConsoleFlags::eForwardOriginalStdin)
-        .setWakeTarget(output_wake);
+    console_options.addFlags(con::ConsoleFlags::eEchoSubmittedInput)
+        .setWakeTarget<con::WakeTargetKind::eOutput>(output_wake);
     auto expected_console = con::Console::create(std::move(console_options));
     ASSERT_TRUE(expected_console.has_value());
     auto console = std::move(*expected_console);
@@ -433,8 +450,7 @@ TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
 TEST(IoRedirect, ExternalDriverThreadDrainsHighVolumeFloodNoDeadlock)
 {
     con::ConsoleOptions console_options;
-    console_options.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(16384)
-        .removeFlags(con::ConsoleFlags::eMirrorOriginalStreams | con::ConsoleFlags::eForwardOriginalStdin);
+    console_options.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(16384);
     auto expected_console = con::Console::create(std::move(console_options));
     ASSERT_TRUE(expected_console.has_value());
     auto console = std::move(*expected_console);

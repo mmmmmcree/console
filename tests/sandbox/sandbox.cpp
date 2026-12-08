@@ -155,7 +155,7 @@ void run_app_cli_loop(std::atomic<bool> & running, win::Display * wake_display_p
 int run_cli_smoke_test()
 {
     auto expected_console = con::Console::create(
-        con::ConsoleOptions {}.removeFlags(con::ConsoleFlags::eMirrorOriginalStreams | con::ConsoleFlags::eForwardOriginalStdin));
+        con::ConsoleOptions {}.addFlags(con::ConsoleFlags::eEchoSubmittedInput));
     if (not expected_console) { return 1; }
     auto console = std::move(*expected_console);
     console.setCompletionCallback(&complete_command);
@@ -392,10 +392,10 @@ int run_gui_mode(bool smoke_mode)
     session.m_smoke_mode = smoke_mode;
 
     con::ConsoleOptions console_options;
-    console_options.addFlags(con::ConsoleFlags::eRedirectAllStandardStreams)
-        .setWakeTarget(session.m_display);
-    if (smoke_mode) {
-        console_options.removeFlags(con::ConsoleFlags::eMirrorOriginalStreams | con::ConsoleFlags::eForwardOriginalStdin);
+    console_options.addFlags(con::ConsoleFlags::eRedirectAllStandardStreams | con::ConsoleFlags::eEchoSubmittedInput)
+        .setWakeTarget<con::WakeTargetKind::eOutput>(session.m_display);
+    if (not smoke_mode) {
+        console_options.addFlags(con::ConsoleFlags::eMirrorOriginalStreams | con::ConsoleFlags::eForwardOriginalStdin);
     }
     auto expected_console = con::Console::create(std::move(console_options));
     if (not expected_console) { std::cerr << std::format("Console::create failed: {}\n", expected_console.error().message()); return 1; }

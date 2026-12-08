@@ -76,11 +76,15 @@ public:
     LCF_CONSOLE_API void feedText(std::string_view utf8_text) noexcept;
     LCF_CONSOLE_API void feedKey(EditKey key) noexcept;
     LCF_CONSOLE_API void setInputText(std::string_view utf8_text) noexcept;
-    LCF_CONSOLE_API void setWakeTarget(AnyWakeableRef wake_target, WakeTargetKind kind = WakeTargetKind::eOutput) noexcept;
+    LCF_CONSOLE_API void setWakeTarget(WakeTargetKind kind, AnyWakeableRef wake_target) noexcept;
     template <wakeable_c Target>
     requires (not std::same_as<std::remove_cv_t<Target>, AnyWakeableRef>) and (not std::is_const_v<Target>)
-    void setWakeTarget(Target & wake_target, WakeTargetKind kind = WakeTargetKind::eOutput) noexcept
-    { this->setWakeTarget(AnyWakeableRef {wake_target}, kind); }
+    void setWakeTarget(WakeTargetKind kind, Target & wake_target) noexcept { this->setWakeTarget(kind, AnyWakeableRef {wake_target}); }
+    template <WakeTargetKind kind>
+    void setWakeTarget(AnyWakeableRef wake_target) noexcept { this->setWakeTarget(kind, wake_target); }
+    template <WakeTargetKind kind, wakeable_c Target>
+    requires (not std::same_as<std::remove_cv_t<Target>, AnyWakeableRef>) and (not std::is_const_v<Target>)
+    void setWakeTarget(Target & wake_target) noexcept { this->setWakeTarget(kind, AnyWakeableRef {wake_target}); }
     LCF_CONSOLE_API void setCompletionCallback(completion_callback_t callback) noexcept;
     LCF_CONSOLE_API void setLineCallback(line_callback_t callback) noexcept;
     LCF_CONSOLE_API std::uint64_t getRevision() const noexcept;

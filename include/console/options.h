@@ -8,6 +8,7 @@
 #include <console/export.h>
 #include <console/utils/AnyWakeableRef.h>
 
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <memory>
@@ -15,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 
 LCF_CONSOLE_EXPORT
 namespace lcf::console {
@@ -37,23 +39,25 @@ public:
     constexpr Self & setMaxInputBytes(std::size_t bytes) noexcept { m_max_input_bytes = bytes; return *this; }
     constexpr Self & setSubmittedQueueCapacity(std::size_t capacity) noexcept { m_submitted_queue_capacity = capacity; return *this; }
     Self & setInputPrompt(std::string_view prompt) { m_input_prompt.assign(prompt); return *this; }
-    constexpr Self & setFlags(ConsoleFlags flags) noexcept { m_flags = flags; return *this; }
     constexpr Self & addFlags(ConsoleFlags flags) noexcept { m_flags |= flags; return *this; }
-    constexpr Self & removeFlags(ConsoleFlags flags) noexcept { m_flags &= ~flags; return *this; }
-    Self & setWakeTarget(AnyWakeableRef wake_target, WakeTargetKind kind = WakeTargetKind::eOutput) noexcept
+    Self & setWakeTarget(WakeTargetKind kind, AnyWakeableRef wake_target) noexcept
     {
-        switch (kind) {
-            case WakeTargetKind::eOutput: { m_output_wake_target = wake_target; } break;
-            case WakeTargetKind::eInput: { m_input_wake_target = wake_target; } break;
-        }
+        m_wake_targets[std::to_underlying(kind)] = wake_target;
         return *this;
     }
     template <wakeable_c Target>
     requires (not std::same_as<std::remove_cv_t<Target>, AnyWakeableRef>) and (not std::is_const_v<Target>)
-    Self & setWakeTarget(Target & wake_target, WakeTargetKind kind = WakeTargetKind::eOutput) noexcept
-    { return this->setWakeTarget(AnyWakeableRef {wake_target}, kind); }
-    Self & setMemoryResource(std::pmr::memory_resource & resource = *std::pmr::get_default_resource()) noexcept
-    { m_memory_resource_p = std::addressof(resource); return *this; }
+    Self & setWakeTarget(WakeTargetKind kind, Target & wake_target) noexcept { return this->setWakeTarget(kind, AnyWakeableRef {wake_target}); }
+    template <WakeTargetKind kind>
+    Self & setWakeTarget(AnyWakeableRef wake_target) noexcept
+    {
+        std::get<std::to_underlying(kind)>(m_wake_targets) = wake_target;
+        return *this;
+    }
+    template <WakeTargetKind kind, wakeable_c Target>
+    requires (not std::same_as<std::remove_cv_t<Target>, AnyWakeableRef>) and (not std::is_const_v<Target>)
+    Self & setWakeTarget(Target & wake_target) noexcept { return this->setWakeTarget<kind>(AnyWakeableRef {wake_target}); }
+    Self & setMemoryResource(std::pmr::memory_resource & resource) noexcept { m_memory_resource_p = std::addressof(resource); return *this; }
 public:
     LCF_CONSOLE_API StorageRequirements getStorageRequirements() const noexcept;
     constexpr std::size_t getMaxLines() const noexcept { return m_max_lines; }
@@ -64,14 +68,9 @@ public:
     constexpr std::size_t getSubmittedQueueCapacity() const noexcept { return m_submitted_queue_capacity; }
     std::string_view getInputPrompt() const noexcept { return m_input_prompt; }
     constexpr ConsoleFlags getFlags() const noexcept { return m_flags; }
-    AnyWakeableRef getWakeTarget(WakeTargetKind kind = WakeTargetKind::eOutput) const noexcept
-    {
-        switch (kind) {
-            case WakeTargetKind::eOutput: { return m_output_wake_target; }
-            case WakeTargetKind::eInput: { return m_input_wake_target; }
-        }
-        return {};
-    }
+    template <WakeTargetKind kind>
+    AnyWakeableRef getWakeTarget() const noexcept { return std::get<std::to_underlying(kind)>(m_wake_targets); }
+    AnyWakeableRef getWakeTarget(WakeTargetKind kind) const noexcept { return m_wake_targets[std::to_underlying(kind)]; }
     std::pmr::memory_resource & getMemoryResource() const noexcept { return *m_memory_resource_p; }
 private:
     std::size_t m_max_lines = config::k_default_max_lines;
@@ -82,8 +81,7 @@ private:
     std::size_t m_submitted_queue_capacity = config::k_default_submitted_queue_capacity;
     std::string m_input_prompt {config::k_default_input_prompt};
     ConsoleFlags m_flags = config::k_default_console_flags;
-    AnyWakeableRef m_output_wake_target {};
-    AnyWakeableRef m_input_wake_target {};
+    std::array<AnyWakeableRef, 2> m_wake_targets {};
     std::pmr::memory_resource * m_memory_resource_p = std::pmr::get_default_resource();
 };
 

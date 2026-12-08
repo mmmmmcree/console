@@ -74,7 +74,7 @@ struct ConsoleImpl
     void feedKey(EditKey key) noexcept;
     void setInputText(std::string_view utf8_text) noexcept;
 
-    void setWakeTarget(AnyWakeableRef wake_target, WakeTargetKind kind) noexcept;
+    void setWakeTarget(WakeTargetKind kind, AnyWakeableRef wake_target) noexcept;
     void setCompletionCallback(completion_callback_t callback) noexcept;
     void setLineCallback(line_callback_t callback) noexcept;
 
@@ -95,8 +95,7 @@ struct ConsoleImpl
     AnsiStreamParser m_stderr_parser {};
     std::pmr::string m_prompt;
     ConsoleFlags m_flags = config::k_default_console_flags;
-    AnyWakeableRef m_output_wake_target {};
-    AnyWakeableRef m_input_wake_target {};
+    std::array<AnyWakeableRef, 2> m_wake_targets {};
     completion_callback_t m_completion_callback {};
     line_callback_t m_line_callback {};
     IoRedirector m_redirector {};
@@ -210,7 +209,7 @@ std::error_code Console::writeStdinBytes(std::string_view utf8_bytes) noexcept {
 void Console::feedText(std::string_view utf8_text) noexcept { assert(m_impl_up != nullptr); m_impl_up->feedText(utf8_text); }
 void Console::feedKey(EditKey key) noexcept { assert(m_impl_up != nullptr); m_impl_up->feedKey(key); }
 void Console::setInputText(std::string_view utf8_text) noexcept { assert(m_impl_up != nullptr); m_impl_up->setInputText(utf8_text); }
-void Console::setWakeTarget(AnyWakeableRef wake_target, WakeTargetKind kind) noexcept { assert(m_impl_up != nullptr); m_impl_up->setWakeTarget(wake_target, kind); }
+void Console::setWakeTarget(WakeTargetKind kind, AnyWakeableRef wake_target) noexcept { assert(m_impl_up != nullptr); m_impl_up->setWakeTarget(kind, wake_target); }
 void Console::setCompletionCallback(completion_callback_t callback) noexcept { assert(m_impl_up != nullptr); m_impl_up->setCompletionCallback(std::move(callback)); }
 void Console::setLineCallback(line_callback_t callback) noexcept { assert(m_impl_up != nullptr); m_impl_up->setLineCallback(std::move(callback)); }
 std::uint64_t Console::getRevision() const noexcept { assert(m_impl_up != nullptr); return m_impl_up->getRevision(); }
@@ -252,23 +251,13 @@ bool has_valid_options(const ConsoleOptions & options) noexcept
         options.getMaxInputBytes() > 0u;
 }
 
-AnyWakeableRef * find_wake_target_slot(ConsoleImpl & impl, WakeTargetKind kind) noexcept
+template <WakeTargetKind kind>
+void notify_wake_target(ConsoleImpl & impl) noexcept
 {
-    switch (kind) {
-        case WakeTargetKind::eOutput: { return &impl.m_output_wake_target; }
-        case WakeTargetKind::eInput: { return &impl.m_input_wake_target; }
-    }
-    return nullptr;
-}
-
-void notify_wake_target(ConsoleImpl & impl, WakeTargetKind kind) noexcept
-{
-    AnyWakeableRef * slot_p = find_wake_target_slot(impl, kind);
-    if (not slot_p) { return; }
     AnyWakeableRef target {};
     {
         std::scoped_lock lock {impl.m_callback_mutex};
-        target = *slot_p;
+        target = std::get<std::to_underlying(kind)>(impl.m_wake_targets);
     }
     target.wake();
 }
@@ -340,8 +329,8 @@ std::error_code finish_submit_line(ConsoleImpl & impl, std::string_view utf8_lin
     std::error_code ec {};
     if (impl.m_redirector.isAttached()) { ec = forward_line_to_stdin(impl.m_redirector, utf8_line); }
     invoke_line_callback(impl, utf8_line);
-    notify_wake_target(impl, WakeTargetKind::eInput);
-    notify_wake_target(impl, WakeTargetKind::eOutput);
+    notify_wake_target<WakeTargetKind::eInput>(impl);
+    notify_wake_target<WakeTargetKind::eOutput>(impl);
     return ec;
 }
 
@@ -447,8 +436,10 @@ ConsoleImpl::ConsoleImpl(std::pmr::memory_resource * resource_p, const ConsoleOp
     m_submitted(resource_p, options.getSubmittedQueueCapacity(), options.getMaxInputBytes()),
     m_prompt(options.getInputPrompt(), resource_p),
     m_flags(options.getFlags() & ~ConsoleFlags::eRedirectAllStandardStreams),
-    m_output_wake_target(options.getWakeTarget(WakeTargetKind::eOutput)),
-    m_input_wake_target(options.getWakeTarget(WakeTargetKind::eInput))
+    m_wake_targets {
+        options.getWakeTarget<WakeTargetKind::eOutput>(),
+        options.getWakeTarget<WakeTargetKind::eInput>(),
+    }
 {}
 
 void ConsoleImpl::write(std::string_view utf8_ansi, StreamKind stream) noexcept
@@ -458,7 +449,7 @@ void ConsoleImpl::write(std::string_view utf8_ansi, StreamKind stream) noexcept
         std::scoped_lock lock {m_mutex};
         write_unlocked(*this, utf8_ansi, stream);
     }
-    notify_wake_target(*this, WakeTargetKind::eOutput);
+    notify_wake_target<WakeTargetKind::eOutput>(*this);
 }
 
 void ConsoleImpl::writeLine(std::string_view utf8_ansi, StreamKind stream) noexcept
@@ -469,7 +460,7 @@ void ConsoleImpl::writeLine(std::string_view utf8_ansi, StreamKind stream) noexc
         m_buffer.newline(stream);
         m_revision.store(m_buffer.getRevision(), std::memory_order_release);
     }
-    notify_wake_target(*this, WakeTargetKind::eOutput);
+    notify_wake_target<WakeTargetKind::eOutput>(*this);
 }
 
 void ConsoleImpl::clear(ConsoleClearFlags targets) noexcept
@@ -485,7 +476,7 @@ void ConsoleImpl::clear(ConsoleClearFlags targets) noexcept
         }
         if (clear_input) { m_editor.clear(); }
     }
-    if (clear_output) { notify_wake_target(*this, WakeTargetKind::eOutput); }
+    if (clear_output) { notify_wake_target<WakeTargetKind::eOutput>(*this); }
 }
 
 std::error_code ConsoleImpl::attachStandardStreams(ConsoleFlags streams) noexcept
@@ -612,12 +603,10 @@ void ConsoleImpl::setInputText(std::string_view utf8_text) noexcept
     m_editor.setText(utf8_text);
 }
 
-void ConsoleImpl::setWakeTarget(AnyWakeableRef wake_target, WakeTargetKind kind) noexcept
+void ConsoleImpl::setWakeTarget(WakeTargetKind kind, AnyWakeableRef wake_target) noexcept
 {
-    AnyWakeableRef * slot_p = find_wake_target_slot(*this, kind);
-    if (not slot_p) { return; }
     std::scoped_lock lock {m_callback_mutex};
-    *slot_p = wake_target;
+    m_wake_targets[std::to_underlying(kind)] = wake_target;
 }
 
 void ConsoleImpl::setCompletionCallback(completion_callback_t callback) noexcept
