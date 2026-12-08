@@ -11,7 +11,7 @@ block()
     if(NOT TARGET LCFLog::log)
         FetchContent_Declare(log
             GIT_REPOSITORY https://github.com/mmmmmcree/log.git
-            GIT_TAG d76687d3da5e2550205ba6d9dab31b58ca461bef)
+            GIT_TAG 144dd12ee6d4458ef53db158de71f5959cf2b470)
         FetchContent_MakeAvailable(log)
     endif()
 

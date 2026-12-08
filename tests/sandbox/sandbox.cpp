@@ -147,7 +147,7 @@ void configure_logger()
     log_options.setLoggerName("app")
         .setLevel(log::Level::eTrace)
         .setDispatchMode(log::DispatchMode::eSync)
-        .setConsole(log::ConsoleSinkOptions {}.setColorMode(log::ColorMode::eAlways));
+        .setConsoleOptions(log::ConsoleSinkOptions {}.setColorMode(log::ColorMode::eAlways));
     (void)log::configure(std::move(log_options));
 }
 
