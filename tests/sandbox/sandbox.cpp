@@ -378,7 +378,7 @@ int run_gui_smoke_test(GuiSession & session, std::thread & console_io_thread, st
     session.m_console.requestStop();
     console_io_thread.join();
     session.m_console.detachStandardStreams();
-    std::cout << std::format("GUI smoke test succeeded (captured {} lines).\n", session.m_console.getLineCount());
+    std::cout << std::format("GUI smoke test succeeded (captured {} lines).\n", session.m_console.getSnapshot().getLineCount());
     return 0;
 }
 

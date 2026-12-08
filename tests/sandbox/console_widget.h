@@ -1,11 +1,15 @@
 #pragma once
 
-#include <console/console.h>
+#include <console/Console.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace lcf::console_sandbox {
+
+inline constexpr std::size_t k_input_buffer_bytes = 1024u;
+inline constexpr std::size_t k_filter_buffer_bytes = 128u;
 
 struct ConsoleWidgetActions
 {
@@ -18,8 +22,9 @@ class ConsoleWidget
 public:
     ConsoleWidgetActions draw(lcf::console::Console & console, bool is_detached);
 private:
-    std::array<char, 1024> m_input_buf {};
-    std::array<char, 128> m_filter_buf {};
+    lcf::console::ReadBuffer m_read_buffer {};
+    std::array<char, k_input_buffer_bytes> m_input_buffer {};
+    std::array<char, k_filter_buffer_bytes> m_filter_buffer {};
     bool m_auto_scroll = true;
     bool m_focus_input_next = true;
     std::uint64_t m_last_total_lines = 0;
