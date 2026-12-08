@@ -15,9 +15,7 @@ using lcf::console::config::k_default_max_runs;
 using lcf::console::config::k_default_history_capacity;
 using lcf::console::config::k_default_max_input_bytes;
 using lcf::console::config::k_default_submitted_queue_capacity;
-using lcf::console::config::k_default_echo_submitted_input;
-using lcf::console::config::k_default_mirror_to_original_streams;
-using lcf::console::config::k_default_forward_original_stdin;
+using lcf::console::config::k_default_console_flags;
 using lcf::console::config::k_default_input_prompt;
 } // namespace config
 
@@ -41,6 +39,7 @@ using lcf::console::console_category;
 using lcf::console::make_error_code;
 
 using lcf::console::StreamKind;
+using lcf::console::ConsoleFlags;
 using lcf::console::ColorKind;
 using lcf::console::TextStyleFlags;
 using lcf::console::StepStatus;

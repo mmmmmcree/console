@@ -80,8 +80,14 @@ TEST(PublicApi, VersionConceptsColorPaletteAndOptions)
     EXPECT_TRUE(con::StepReport::make_from_error_code({}, 2u).isSucceeded());
     EXPECT_TRUE(con::StepReport::make_from_error_code(con::make_error_code(con::errc::io_write_failed), 2u).isFailed());
 
-    const con::ConsoleOptions console_options {};
+    con::ConsoleOptions console_options {};
     EXPECT_EQ(console_options.getMaxLines(), con::config::k_default_max_lines);
+    EXPECT_EQ(console_options.getFlags(), con::config::k_default_console_flags);
+    EXPECT_TRUE(con::has_flags(console_options.getFlags(), con::ConsoleFlags::eEchoSubmittedInput | con::ConsoleFlags::eMirrorOriginalStreams));
+    EXPECT_FALSE(con::has_flags(console_options.getFlags(), con::ConsoleFlags::eRedirectStdout));
+    console_options.addFlags(con::ConsoleFlags::eRedirectAllStandardStreams).removeFlags(con::ConsoleFlags::eForwardOriginalStdin);
+    EXPECT_TRUE(con::has_flags(console_options.getFlags(), con::ConsoleFlags::eRedirectAllStandardStreams));
+    EXPECT_FALSE(con::has_flags(console_options.getFlags(), con::ConsoleFlags::eForwardOriginalStdin));
     EXPECT_GT(console_options.getStorageRequirements().getSizeInBytes(), 0u);
     EXPECT_EQ(console_options.getStorageRequirements().getSizeInBytes(), con::Console::get_storage_requirements(console_options).getSizeInBytes());
 }
@@ -175,7 +181,7 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
     });
     ASSERT_EQ(sgr_styles.size(), 4u); // D and E share default style and coalesce into one run.
     EXPECT_TRUE(sgr_styles[0].isBold() and sgr_styles[0].isDim() and sgr_styles[0].isItalic());
-    EXPECT_TRUE(sgr_styles[0].isUnderline() and sgr_styles[0].isInverse() and sgr_styles[0].isStrikethrough());
+    EXPECT_TRUE(sgr_styles[0].isUnderlined() and sgr_styles[0].isInverse() and sgr_styles[0].isStrikethrough());
     EXPECT_EQ(sgr_styles[0].getForeground(), con::Color::indexed(1u));
     EXPECT_EQ(sgr_styles[0].getBackground(), con::Color::indexed(2u));
 
@@ -299,16 +305,17 @@ TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
 {
     CountingWakeable output_wake {};
     con::ConsoleOptions console_options;
-    console_options.setMirrorToOriginalStreams(false)
-        .setForwardOriginalStdin(false)
+    console_options.removeFlags(con::ConsoleFlags::eMirrorOriginalStreams | con::ConsoleFlags::eForwardOriginalStdin)
         .setWakeTarget(output_wake);
     auto expected_console = con::Console::create(std::move(console_options));
     ASSERT_TRUE(expected_console.has_value());
     auto console = std::move(*expected_console);
 
-    ASSERT_FALSE(static_cast<bool>(console.attachStandardStreams(true, true, true)));
+    EXPECT_EQ(console.attachStandardStreams(con::ConsoleFlags::eNone), con::errc::invalid_argument);
+    ASSERT_FALSE(static_cast<bool>(console.attachStandardStreams()));
     EXPECT_TRUE(console.isStandardStreamsAttached());
-    EXPECT_EQ(console.attachStandardStreams(true, true, true), con::errc::already_attached);
+    EXPECT_FALSE(console.isMirroringOriginalStreams());
+    EXPECT_EQ(console.attachStandardStreams(), con::errc::already_attached);
 
     // No explicit std::flush needed: attachStandardStreams configures unbuffered stdout/stderr.
     std::cout << "stdout-banner\n";
@@ -369,11 +376,12 @@ TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
 TEST(IoRedirect, ExternalDriverThreadDrainsHighVolumeFloodNoDeadlock)
 {
     con::ConsoleOptions console_options;
-    console_options.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(16384).setMirrorToOriginalStreams(false).setForwardOriginalStdin(false);
+    console_options.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(16384)
+        .removeFlags(con::ConsoleFlags::eMirrorOriginalStreams | con::ConsoleFlags::eForwardOriginalStdin);
     auto expected_console = con::Console::create(std::move(console_options));
     ASSERT_TRUE(expected_console.has_value());
     auto console = std::move(*expected_console);
-    ASSERT_FALSE(static_cast<bool>(console.attachStandardStreams(false, true, false)));
+    ASSERT_FALSE(static_cast<bool>(console.attachStandardStreams(con::ConsoleFlags::eRedirectStdout)));
 
     // Drive Console externally from a dedicated thread via pump() + waitUntil().
     std::thread driver_thread([&] {

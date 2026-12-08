@@ -49,11 +49,11 @@ public:
     LCF_CONSOLE_API void write(std::string_view utf8_ansi, StreamKind stream = StreamKind::eStdout) noexcept;
     LCF_CONSOLE_API void writeLine(std::string_view utf8_ansi, StreamKind stream = StreamKind::eStdout) noexcept;
     LCF_CONSOLE_API void clear() noexcept;
-    LCF_CONSOLE_API std::error_code attachStandardStreams(bool redirect_stdin = true, bool redirect_stdout = true, bool redirect_stderr = true) noexcept;
+    LCF_CONSOLE_API std::error_code attachStandardStreams(ConsoleFlags streams = ConsoleFlags::eRedirectAllStandardStreams) noexcept;
     LCF_CONSOLE_API void detachStandardStreams() noexcept;
     LCF_CONSOLE_API bool isStandardStreamsAttached() const noexcept;
-    LCF_CONSOLE_API void setMirrorToOriginalStreams(bool enabled) noexcept;
-    LCF_CONSOLE_API bool mirrorsToOriginalStreams() const noexcept;
+    LCF_CONSOLE_API void setMirrorOriginalStreams(bool enabled) noexcept;
+    LCF_CONSOLE_API bool isMirroringOriginalStreams() const noexcept;
     LCF_CONSOLE_API StepReport driveOne() noexcept;
     LCF_CONSOLE_API StepReport pump(std::size_t max_count = 0) noexcept;
     LCF_CONSOLE_API std::error_code waitUntil(clock_t::time_point deadline = clock_t::time_point::max()) noexcept;

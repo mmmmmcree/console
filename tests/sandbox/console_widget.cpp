@@ -119,8 +119,8 @@ ConsoleWidgetActions ConsoleWidget::draw(con::Console & console, bool is_detache
     // Toolbar
     if (ImGui::Button("Clear")) { console.clear(); }
     ImGui::SameLine();
-    bool mirror = console.mirrorsToOriginalStreams();
-    if (ImGui::Checkbox("Mirror Terminal", &mirror)) { console.setMirrorToOriginalStreams(mirror); }
+    bool mirror = console.isMirroringOriginalStreams();
+    if (ImGui::Checkbox("Mirror Terminal", &mirror)) { console.setMirrorOriginalStreams(mirror); }
     ImGui::SameLine();
     ImGui::Checkbox("Auto-scroll", &m_auto_scroll);
     ImGui::SameLine();

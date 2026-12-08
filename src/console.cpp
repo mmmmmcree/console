@@ -13,9 +13,7 @@ ConsoleState::ConsoleState(std::pmr::memory_resource * resource_p, const Console
     m_editor(resource_p, options.getMaxInputBytes(), options.getHistoryCapacity()),
     m_submitted(resource_p, options.getSubmittedQueueCapacity(), options.getMaxInputBytes()),
     m_prompt(options.getInputPrompt(), resource_p),
-    m_echo_submitted_input(options.echoesSubmittedInput()),
-    m_mirror_to_original_streams(options.mirrorsToOriginalStreams()),
-    m_forward_original_stdin(options.forwardsOriginalStdin()),
+    m_flags(options.getFlags()),
     m_wake_target(options.getWakeTarget()),
     m_input_wake_target(options.getInputWakeTarget()),
     m_redirector(IoRedirector::create())
@@ -91,8 +89,9 @@ std::expected<Console, std::error_code> Console::create(ConsoleOptions options) 
     }
 
     Console console {std::unique_ptr<Impl, ImplDeleter> {raw_p}};
-    if (options.redirectsStdin() or options.redirectsStdout() or options.redirectsStderr()) {
-        if (const auto ec = console.attachStandardStreams(options.redirectsStdin(), options.redirectsStdout(), options.redirectsStderr())) {
+    const ConsoleFlags redirect_streams = options.getFlags() & ConsoleFlags::eRedirectAllStandardStreams;
+    if (redirect_streams != ConsoleFlags::eNone) {
+        if (const auto ec = console.attachStandardStreams(redirect_streams)) {
             return std::unexpected(ec);
         }
     }

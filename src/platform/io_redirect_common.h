@@ -25,9 +25,9 @@ inline FILE * standard_output_c_stream(std::size_t channel_idx) noexcept
     return streams[channel_idx];
 }
 
-constexpr RedirectMask output_channel_mask(std::size_t channel_idx) noexcept
+constexpr ConsoleFlags output_channel_flag(std::size_t channel_idx) noexcept
 {
-    return static_cast<RedirectMask>(1u << channel_idx);
+    return static_cast<ConsoleFlags>(1u << channel_idx);
 }
 
 template <typename Rep>

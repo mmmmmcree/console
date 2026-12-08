@@ -31,9 +31,7 @@ struct ConsoleState
     StringRing m_submitted;
     std::array<AnsiStreamParser, 2> m_parsers {};
     std::pmr::string m_prompt;
-    bool m_echo_submitted_input = true;
-    bool m_mirror_to_original_streams = true;
-    bool m_forward_original_stdin = true;
+    ConsoleFlags m_flags = config::k_default_console_flags;
     AnyWakeableRef m_wake_target {};
     AnyWakeableRef m_input_wake_target {};
     Console::completion_callback_t m_completion_callback {};

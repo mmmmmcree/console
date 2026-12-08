@@ -261,30 +261,30 @@ public:
         if (m_wake_event) { CloseHandle(m_wake_event); m_wake_event = nullptr; }
     }
 
-    std::error_code attach(RedirectMask mask, IoRedirectCallbacks callbacks) noexcept override
+    std::error_code attach(ConsoleFlags flags, IoRedirectCallbacks callbacks) noexcept override
     {
         if (m_attached.load(std::memory_order_acquire)) { return make_error_code(errc::already_attached); }
         m_callbacks = callbacks;
-        m_mirror.store(has_flags(mask, RedirectMask::eMirrorOriginal), std::memory_order_release);
+        m_mirror.store(has_flags(flags, ConsoleFlags::eMirrorOriginalStreams), std::memory_order_release);
         flush_standard_output_streams();
 
         for (std::size_t i = 0; i < m_outputs.size(); ++i) {
-            const RedirectMask bit = output_channel_mask(i);
-            if (not has_flags(mask, bit)) { continue; }
+            const ConsoleFlags bit = output_channel_flag(i);
+            if (not has_flags(flags, bit)) { continue; }
             if (not attach_output_channel(i, m_outputs[i], m_orig_stdout_cp, m_restored_cp)) {
                 this->detach();
                 return make_error_code(errc::io_redirect_failed);
             }
-            m_active_mask |= bit;
+            m_active_flags |= bit;
         }
 
-        if (has_flags(mask, RedirectMask::eStdin)) {
-            const bool forward_req = has_flags(mask, RedirectMask::eForwardParentStdin);
+        if (has_flags(flags, ConsoleFlags::eRedirectStdin)) {
+            const bool forward_req = has_flags(flags, ConsoleFlags::eForwardOriginalStdin);
             if (not attach_stdin_channel(m_orig_stdin_fd, m_orig_stdin_handle, m_stdin_write_handle, forward_req, m_forward_parent_stdin)) {
                 this->detach();
                 return make_error_code(errc::io_redirect_failed);
             }
-            m_active_mask |= RedirectMask::eStdin;
+            m_active_flags |= ConsoleFlags::eRedirectStdin;
         }
 
         m_attached.store(true, std::memory_order_release);
@@ -293,14 +293,14 @@ public:
 
     void detach() noexcept override
     {
-        if (not m_attached.exchange(false, std::memory_order_acq_rel) and m_active_mask == RedirectMask::eNone) {
+        if (not m_attached.exchange(false, std::memory_order_acq_rel) and m_active_flags == ConsoleFlags::eNone) {
             return;
         }
         flush_standard_output_streams();
         m_forward_parent_stdin = false;
 
         for (std::size_t i = 0; i < m_outputs.size(); ++i) {
-            if (not has_flags(m_active_mask, output_channel_mask(i))) { continue; }
+            if (not has_flags(m_active_flags, output_channel_flag(i))) { continue; }
             m_outputs[i].m_orig_handle = restore_standard_fd(
                 m_outputs[i].m_orig_fd, static_cast<int>(i + 1u), k_output_std_handles[i], m_outputs[i].m_orig_handle);
         }
@@ -308,7 +308,7 @@ public:
             SetConsoleOutputCP(m_orig_stdout_cp);
             m_restored_cp = false;
         }
-        if (has_flags(m_active_mask, RedirectMask::eStdin)) {
+        if (has_flags(m_active_flags, ConsoleFlags::eRedirectStdin)) {
             {
                 std::scoped_lock lock {m_stdin_mutex};
                 if (m_stdin_write_handle) {
@@ -318,7 +318,7 @@ public:
             }
             (void)restore_standard_fd(m_orig_stdin_fd, 0, STD_INPUT_HANDLE, m_orig_stdin_handle);
         }
-        m_active_mask = RedirectMask::eNone;
+        m_active_flags = ConsoleFlags::eNone;
 
         // Drain any bytes still buffered in the pipes now that write ends are closed.
         for (std::size_t i = 0; i < m_outputs.size(); ++i) {
@@ -333,7 +333,7 @@ public:
 
     bool isAttached() const noexcept override { return m_attached.load(std::memory_order_acquire); }
     void setMirrorToOriginal(bool enabled) noexcept override { m_mirror.store(enabled, std::memory_order_release); }
-    bool mirrorsToOriginal() const noexcept override { return m_mirror.load(std::memory_order_acquire); }
+    bool isMirroringOriginal() const noexcept override { return m_mirror.load(std::memory_order_acquire); }
 
     std::error_code writeStdin(std::string_view utf8_bytes) noexcept override
     {
@@ -415,7 +415,7 @@ private:
     std::atomic<bool> m_attached {false};
     std::atomic<bool> m_mirror {true};
     std::atomic<bool> m_wake_flag {false};
-    RedirectMask m_active_mask = RedirectMask::eNone;
+    ConsoleFlags m_active_flags = ConsoleFlags::eNone;
     bool m_forward_parent_stdin = false;
     std::array<Win32OutputChannel, 2> m_outputs {};
     UINT m_orig_stdout_cp = 0;

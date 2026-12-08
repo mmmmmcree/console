@@ -79,7 +79,7 @@ struct TextStyle
     constexpr bool isBold() const noexcept { return has_flags(m_flags, TextStyleFlags::eBold); }
     constexpr bool isDim() const noexcept { return has_flags(m_flags, TextStyleFlags::eDim); }
     constexpr bool isItalic() const noexcept { return has_flags(m_flags, TextStyleFlags::eItalic); }
-    constexpr bool isUnderline() const noexcept { return has_flags(m_flags, TextStyleFlags::eUnderline); }
+    constexpr bool isUnderlined() const noexcept { return has_flags(m_flags, TextStyleFlags::eUnderline); }
     constexpr bool isInverse() const noexcept { return has_flags(m_flags, TextStyleFlags::eInverse); }
     constexpr bool isStrikethrough() const noexcept { return has_flags(m_flags, TextStyleFlags::eStrikethrough); }
     constexpr bool operator==(const TextStyle &) const noexcept = default;

@@ -1,28 +1,8 @@
 #include "internal/ConsoleImpl.h"
 
-#include <utility>
-
 namespace lcf::console {
 
 namespace {
-
-constexpr details::RedirectMask build_redirect_mask(
-    bool redirect_stdin, bool redirect_stdout, bool redirect_stderr,
-    bool mirror_original, bool forward_parent_stdin) noexcept
-{
-    static_assert(std::to_underlying(details::RedirectMask::eStdout) == (1u << 0u));
-    static_assert(std::to_underlying(details::RedirectMask::eStderr) == (1u << 1u));
-    static_assert(std::to_underlying(details::RedirectMask::eStdin) == (1u << 2u));
-    static_assert(std::to_underlying(details::RedirectMask::eMirrorOriginal) == (1u << 3u));
-    static_assert(std::to_underlying(details::RedirectMask::eForwardParentStdin) == (1u << 4u));
-    const auto bits = static_cast<std::uint8_t>(
-        (static_cast<unsigned>(redirect_stdout) << 0u) |
-        (static_cast<unsigned>(redirect_stderr) << 1u) |
-        (static_cast<unsigned>(redirect_stdin) << 2u) |
-        (static_cast<unsigned>(mirror_original) << 3u) |
-        (static_cast<unsigned>(forward_parent_stdin) << 4u));
-    return static_cast<details::RedirectMask>(bits);
-}
 
 void on_redirected_output(void * ctx, StreamKind stream, std::string_view chunk) noexcept
 {
@@ -42,20 +22,19 @@ void on_parent_stdin_line(void * ctx, std::string_view line) noexcept
 
 } // namespace
 
-std::error_code Console::attachStandardStreams(bool redirect_stdin, bool redirect_stdout, bool redirect_stderr) noexcept
+std::error_code Console::attachStandardStreams(ConsoleFlags streams) noexcept
 {
     if (not m_impl_up or not m_impl_up->m_redirector) { return make_error_code(errc::invalid_argument); }
-    if (not redirect_stdin and not redirect_stdout and not redirect_stderr) { return make_error_code(errc::invalid_argument); }
-    const details::RedirectMask mask = build_redirect_mask(
-        redirect_stdin, redirect_stdout, redirect_stderr,
-        m_impl_up->m_mirror_to_original_streams,
-        m_impl_up->m_forward_original_stdin);
+    const ConsoleFlags target_streams = streams & ConsoleFlags::eRedirectAllStandardStreams;
+    if (target_streams == ConsoleFlags::eNone) { return make_error_code(errc::invalid_argument); }
+    const ConsoleFlags io_flags = target_streams
+        | (m_impl_up->m_flags & (ConsoleFlags::eMirrorOriginalStreams | ConsoleFlags::eForwardOriginalStdin));
     const details::IoRedirectCallbacks cbs {
         .m_context_p = static_cast<details::ConsoleState *>(m_impl_up.get()),
         .m_on_output = &on_redirected_output,
         .m_on_parent_stdin = &on_parent_stdin_line,
     };
-    return m_impl_up->m_redirector->attach(mask, cbs);
+    return m_impl_up->m_redirector->attach(io_flags, cbs);
 }
 
 void Console::detachStandardStreams() noexcept
@@ -68,16 +47,17 @@ bool Console::isStandardStreamsAttached() const noexcept
     return m_impl_up and m_impl_up->m_redirector and m_impl_up->m_redirector->isAttached();
 }
 
-void Console::setMirrorToOriginalStreams(bool enabled) noexcept
+void Console::setMirrorOriginalStreams(bool enabled) noexcept
 {
     if (not m_impl_up) { return; }
-    m_impl_up->m_mirror_to_original_streams = enabled;
+    if (enabled) { m_impl_up->m_flags |= ConsoleFlags::eMirrorOriginalStreams; }
+    else { m_impl_up->m_flags &= ~ConsoleFlags::eMirrorOriginalStreams; }
     if (m_impl_up->m_redirector) { m_impl_up->m_redirector->setMirrorToOriginal(enabled); }
 }
 
-bool Console::mirrorsToOriginalStreams() const noexcept
+bool Console::isMirroringOriginalStreams() const noexcept
 {
-    return m_impl_up and m_impl_up->m_mirror_to_original_streams;
+    return m_impl_up and has_flags(m_impl_up->m_flags, ConsoleFlags::eMirrorOriginalStreams);
 }
 
 StepReport Console::driveOne() noexcept

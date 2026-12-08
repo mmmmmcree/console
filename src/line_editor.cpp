@@ -18,7 +18,7 @@ void assign_buffer(LineEditorState & state, std::string_view text) noexcept
 void push_history_entry(StringRing & history, std::string_view line) noexcept
 {
     if (line.empty() or history.storageBytes() == 0u) { return; }
-    if (not history.empty() and history.back() == line) { return; }
+    if (not history.isEmpty() and history.back() == line) { return; }
     const std::string_view clipped = truncate_utf8(line, history.storageBytes());
     if (clipped.empty()) { return; }
     history.push(clipped);
@@ -43,7 +43,7 @@ void erase_at_cursor(LineEditorState & state) noexcept
 
 void step_history_older(LineEditorState & state) noexcept
 {
-    if (state.m_history.empty()) { return; }
+    if (state.m_history.isEmpty()) { return; }
     if (not state.m_history_cursor.has_value()) {
         state.m_draft.assign(state.m_input);
         state.m_history_cursor = state.m_history.size() - 1u;

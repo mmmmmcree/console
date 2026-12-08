@@ -38,7 +38,7 @@ public:
     std::string_view at(std::size_t index) const noexcept;
     std::string_view back() const noexcept;
     std::size_t size() const noexcept { return m_state.m_count; }
-    bool empty() const noexcept { return m_state.m_count == 0u; }
+    bool isEmpty() const noexcept { return m_state.m_count == 0u; }
     std::size_t storageBytes() const noexcept { return m_state.m_storage.size(); }
 private:
     StringRingState m_state;

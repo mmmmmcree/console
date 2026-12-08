@@ -9,7 +9,7 @@ namespace {
 
 void echo_submitted_line_unlocked(details::ConsoleState & state, std::string_view utf8_line) noexcept
 {
-    if (not state.m_echo_submitted_input) { return; }
+    if (not has_flags(state.m_flags, ConsoleFlags::eEchoSubmittedInput)) { return; }
     if (not state.m_prompt.empty()) {
         state.m_buffer.appendText(
             state.m_prompt,

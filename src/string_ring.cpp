@@ -16,7 +16,7 @@ constexpr std::size_t compute_storage_bytes(std::size_t capacity, std::size_t ma
     return std::max<std::size_t>(max_entry_bytes, capacity * per_entry);
 }
 
-constexpr bool slot_overlaps(const StringRingSlot & slot, std::size_t begin, std::size_t end) noexcept
+constexpr bool is_slot_overlapping(const StringRingSlot & slot, std::size_t begin, std::size_t end) noexcept
 {
     return (begin < end) and (slot.m_offset < end) and (slot.m_offset + slot.m_length > begin);
 }
@@ -26,7 +26,7 @@ void evict_for_write(StringRingState & state, std::size_t write_begin, std::size
     const std::size_t slot_cap = state.m_slots.size();
     while (state.m_count > 0u) {
         const StringRingSlot & oldest = state.m_slots[state.m_head];
-        if (state.m_count < slot_cap and not slot_overlaps(oldest, write_begin, write_end)) { break; }
+        if (state.m_count < slot_cap and not is_slot_overlapping(oldest, write_begin, write_end)) { break; }
         state.m_head = (state.m_head + 1u) % slot_cap;
         --state.m_count;
     }
