@@ -21,9 +21,9 @@ enum class errc : int
     allocation_failed,
 };
 
-LCF_CONSOLE_API const std::error_category & console_category() noexcept;
+[[nodiscard]] LCF_CONSOLE_API const std::error_category & console_category() noexcept;
 
-inline std::error_code make_error_code(errc code) noexcept
+[[nodiscard]] inline std::error_code make_error_code(errc code) noexcept
 { return {std::to_underlying(code), console_category()}; }
 
 } // namespace lcf::console

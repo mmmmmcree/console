@@ -1,21 +1,23 @@
 #include <console/error.h>
 
+#include <array>
+#include <cstddef>
 #include <string>
+#include <string_view>
 
 namespace lcf::console {
 
 namespace {
 
-const std::error_category & get_console_error_category() noexcept;
-
-} // namespace
-
-const std::error_category & console_category() noexcept
-{
-    return get_console_error_category();
-}
-
-namespace {
+constexpr std::array<std::string_view, 7> k_error_messages {{
+    "success",
+    "invalid argument",
+    "standard streams are already attached",
+    "standard streams are not attached",
+    "failed to redirect standard I/O streams",
+    "failed to write to redirected stdin",
+    "console memory allocation failed",
+}};
 
 class ConsoleErrorCategory final : public std::error_category
 {
@@ -24,25 +26,19 @@ public:
 
     std::string message(int value) const override
     {
-        switch (static_cast<errc>(value)) {
-            case errc::ok: { return "success"; }
-            case errc::invalid_argument: { return "invalid argument"; }
-            case errc::already_attached: { return "standard streams are already attached"; }
-            case errc::not_attached: { return "standard streams are not attached"; }
-            case errc::io_redirect_failed: { return "failed to redirect standard I/O streams"; }
-            case errc::io_write_failed: { return "failed to write to redirected stdin"; }
-            case errc::allocation_failed: { return "console memory allocation failed"; }
+        if (value >= 0 and static_cast<std::size_t>(value) < k_error_messages.size()) {
+            return std::string {k_error_messages[static_cast<std::size_t>(value)]};
         }
         return "unknown console error";
     }
 };
 
-const std::error_category & get_console_error_category() noexcept
+} // namespace
+
+const std::error_category & console_category() noexcept
 {
     static const ConsoleErrorCategory k_category {};
     return k_category;
 }
-
-} // namespace
 
 } // namespace lcf::console

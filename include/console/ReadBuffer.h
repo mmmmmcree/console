@@ -27,7 +27,7 @@ public:
     using const_iterator = const StyledLine *;
     using iterator = const_iterator;
 public:
-    LCF_CONSOLE_API static StorageRequirements get_storage_requirements(const ConsoleOptions & options) noexcept;
+    [[nodiscard]] LCF_CONSOLE_API static StorageRequirements get_storage_requirements(const ConsoleOptions & options) noexcept;
 public:
     ~ReadBuffer() noexcept = default;
     explicit ReadBuffer(std::pmr::memory_resource & resource = *std::pmr::get_default_resource()) noexcept :
@@ -46,10 +46,9 @@ public:
         m_runs(std::move(other.m_runs)),
         m_lines(std::move(other.m_lines)) {}
     LCF_CONSOLE_API ReadBuffer & operator=(ReadBuffer && other) noexcept;
-    explicit operator bool() const noexcept { return not this->empty(); }
 public:
     LCF_CONSOLE_API void reserve(const ConsoleOptions & options);
-    LCF_CONSOLE_API bool sync(const Console & console);
+    [[nodiscard]] LCF_CONSOLE_API bool sync(const Console & console);
     void clear() noexcept
     {
         m_source_id = 0u;
@@ -60,20 +59,20 @@ public:
         m_text.clear();
     }
 public:
-    std::pmr::memory_resource & getMemoryResource() const noexcept { return *m_resource_p; }
-    std::uint64_t getRevision() const noexcept { return m_revision; }
-    std::uint64_t getTotalLineCount() const noexcept { return m_total_line_count; }
-    std::span<const StyledLine> getLines() const noexcept { return m_lines; }
-    const StyledLine * data() const noexcept { return m_lines.data(); }
-    std::size_t size() const noexcept { return m_lines.size(); }
-    bool empty() const noexcept { return m_lines.empty(); }
-    const StyledLine & operator[](std::size_t index) const noexcept { return m_lines[index]; }
-    const StyledLine & front() const noexcept { return m_lines.front(); }
-    const StyledLine & back() const noexcept { return m_lines.back(); }
-    const_iterator begin() const noexcept { return m_lines.data(); }
-    const_iterator end() const noexcept { return m_lines.data() + m_lines.size(); }
-    const_iterator cbegin() const noexcept { return this->begin(); }
-    const_iterator cend() const noexcept { return this->end(); }
+    [[nodiscard]] std::pmr::memory_resource & getMemoryResource() const noexcept { return *m_resource_p; }
+    [[nodiscard]] std::uint64_t getRevision() const noexcept { return m_revision; }
+    [[nodiscard]] std::uint64_t getTotalLineCount() const noexcept { return m_total_line_count; }
+    [[nodiscard]] std::span<const StyledLine> getLines() const noexcept { return m_lines; }
+    [[nodiscard]] const StyledLine * data() const noexcept { return m_lines.data(); }
+    [[nodiscard]] std::size_t size() const noexcept { return m_lines.size(); }
+    [[nodiscard]] bool empty() const noexcept { return m_lines.empty(); }
+    [[nodiscard]] const StyledLine & operator[](std::size_t index) const noexcept { return m_lines[index]; }
+    [[nodiscard]] const StyledLine & front() const noexcept { return m_lines.front(); }
+    [[nodiscard]] const StyledLine & back() const noexcept { return m_lines.back(); }
+    [[nodiscard]] const_iterator begin() const noexcept { return m_lines.data(); }
+    [[nodiscard]] const_iterator end() const noexcept { return m_lines.data() + m_lines.size(); }
+    [[nodiscard]] const_iterator cbegin() const noexcept { return this->begin(); }
+    [[nodiscard]] const_iterator cend() const noexcept { return this->end(); }
 private:
     std::pmr::memory_resource * m_resource_p = std::pmr::get_default_resource();
     std::uint64_t m_source_id = 0;
