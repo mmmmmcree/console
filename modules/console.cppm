@@ -1,6 +1,6 @@
 module;
 
-#include <console/console.h>
+#include <console/Console.h>
 
 export module lcf.console;
 
@@ -40,6 +40,8 @@ using lcf::console::make_error_code;
 
 using lcf::console::StreamKind;
 using lcf::console::ConsoleFlags;
+using lcf::console::ConsoleClearFlags;
+using lcf::console::WakeTargetKind;
 using lcf::console::ColorKind;
 using lcf::console::TextStyleFlags;
 using lcf::console::StepStatus;
@@ -50,12 +52,14 @@ using lcf::console::Color;
 using lcf::console::TextStyle;
 using lcf::console::StyledRun;
 using lcf::console::StyledLine;
-using lcf::console::InputStateView;
+using lcf::console::InputState;
+using lcf::console::ConsoleSnapshot;
 using lcf::console::StorageRequirements;
 using lcf::console::operator+;
 using lcf::console::StepReport;
 
 using lcf::console::ConsoleOptions;
+using lcf::console::ReadBuffer;
 using lcf::console::Console;
 
 } // namespace lcf::console

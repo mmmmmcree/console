@@ -4,7 +4,6 @@
 #include <console/utils/enum_flags.h>
 
 #include <cstdint>
-#include <utility>
 
 LCF_CONSOLE_EXPORT
 namespace lcf::console {
@@ -12,25 +11,42 @@ namespace lcf::console {
 enum class StreamKind : std::uint8_t
 {
     eStdout = 0,
-    eStderr,
-    eSystem,
-    eInputEcho,
+    eStderr = 1,
+    eSystem = 2,
+    eInputEcho = 3,
 };
 
 enum class ConsoleFlags : std::uint8_t
 {
     eNone = 0x0u,
-    eRedirectStdout = 0x1u << std::to_underlying(StreamKind::eStdout),
-    eRedirectStderr = 0x1u << std::to_underlying(StreamKind::eStderr),
+    eRedirectStdout = 0x1u << 0,
+    eRedirectStderr = 0x1u << 1,
     eRedirectStdin = 0x1u << 2,
     eMirrorOriginalStreams = 0x1u << 3,
     eForwardOriginalStdin = 0x1u << 4,
     eEchoSubmittedInput = 0x1u << 5,
-    eRedirectAllStandardStreams = (0x1u << 0) | (0x1u << 1) | (0x1u << 2),
+    eRedirectAllStandardStreams = eRedirectStdout | eRedirectStderr | eRedirectStdin,
 };
 
 template <>
 inline constexpr bool is_enum_flags_v<ConsoleFlags> = true;
+
+enum class ConsoleClearFlags : std::uint8_t
+{
+    eNone = 0x0u,
+    eOutput = 0x1u << 0,
+    eInput = 0x1u << 1,
+    eAll = eOutput | eInput,
+};
+
+template <>
+inline constexpr bool is_enum_flags_v<ConsoleClearFlags> = true;
+
+enum class WakeTargetKind : std::uint8_t
+{
+    eOutput = 0,
+    eInput = 1,
+};
 
 enum class ColorKind : std::uint8_t
 {
@@ -56,9 +72,9 @@ inline constexpr bool is_enum_flags_v<TextStyleFlags> = true;
 enum class StepStatus : std::uint8_t
 {
     eIdle = 0,
-    eSucceeded,
-    eStopped,
-    eFailed,
+    eSucceeded = 1,
+    eStopped = 2,
+    eFailed = 3,
 };
 
 enum class EditKey : std::uint8_t

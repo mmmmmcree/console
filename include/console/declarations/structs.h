@@ -9,9 +9,9 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <system_error>
-#include <utility>
 
 LCF_CONSOLE_EXPORT
 namespace lcf::console {
@@ -34,22 +34,28 @@ struct Color
     static constexpr Color indexed(std::uint8_t index) noexcept { return {.m_kind = ColorKind::eIndexed, .m_index = index}; }
     static constexpr Color rgb(std::uint8_t r, std::uint8_t g, std::uint8_t b) noexcept { return {.m_kind = ColorKind::eRgb, .m_rgb = {r, g, b}}; }
 
-    static constexpr Rgb xterm_color_to_rgb(std::uint8_t idx) noexcept
+    static constexpr Rgb xterm_color_to_rgb(std::uint8_t index) noexcept
     {
-        constexpr std::array<Rgb, 16> k_ansi16 {{
+        constexpr std::uint8_t k_ansi16_count = 16u;
+        constexpr std::uint8_t k_grayscale_start = 232u;
+        constexpr std::uint8_t k_grayscale_base = 8u;
+        constexpr std::uint8_t k_grayscale_step = 10u;
+        constexpr std::uint8_t k_cube_stride = 6u;
+        constexpr std::uint8_t k_cube_plane = k_cube_stride * k_cube_stride;
+        constexpr std::array<Rgb, k_ansi16_count> k_ansi16 {{
             {12, 12, 12}, {197, 15, 31}, {19, 161, 14}, {193, 156, 0},
             {0, 55, 218}, {136, 23, 152}, {58, 150, 221}, {204, 204, 204},
             {118, 118, 118}, {231, 72, 86}, {22, 198, 12}, {249, 241, 165},
             {59, 120, 255}, {180, 0, 158}, {97, 214, 214}, {242, 242, 242},
         }};
-        if (idx < 16u) { return k_ansi16[idx]; }
-        if (idx >= 232u) {
-            const auto gray = static_cast<std::uint8_t>(8u + (idx - 232u) * 10u);
+        if (index < k_ansi16_count) { return k_ansi16[index]; }
+        if (index >= k_grayscale_start) {
+            const auto gray = static_cast<std::uint8_t>(k_grayscale_base + (index - k_grayscale_start) * k_grayscale_step);
             return {gray, gray, gray};
         }
-        constexpr std::array<std::uint8_t, 6> k_cube {0u, 95u, 135u, 175u, 215u, 255u};
-        const auto n = static_cast<std::uint8_t>(idx - 16u);
-        return {k_cube[n / 36u], k_cube[(n / 6u) % 6u], k_cube[n % 6u]};
+        constexpr std::array<std::uint8_t, k_cube_stride> k_cube {0u, 95u, 135u, 175u, 215u, 255u};
+        const auto cube_index = static_cast<std::uint8_t>(index - k_ansi16_count);
+        return {k_cube[cube_index / k_cube_plane], k_cube[(cube_index / k_cube_stride) % k_cube_stride], k_cube[cube_index % k_cube_stride]};
     }
 
     constexpr ColorKind getKind() const noexcept { return m_kind; }
@@ -109,15 +115,38 @@ struct StyledLine
     std::span<const StyledRun> m_runs {};
 };
 
-struct InputStateView
+struct InputState
 {
-    constexpr std::string_view getText() const noexcept { return m_text; }
+    std::string_view getText() const noexcept { return m_text; }
     constexpr std::size_t getCursorByteOffset() const noexcept { return m_cursor_byte_offset; }
     constexpr std::optional<std::size_t> getHistoryIndex() const noexcept { return m_history_index; }
+    bool operator==(const InputState &) const noexcept = default;
 
-    std::string_view m_text {};
+    std::string m_text {};
     std::size_t m_cursor_byte_offset = 0;
     std::optional<std::size_t> m_history_index {};
+};
+
+struct ConsoleSnapshot
+{
+    constexpr std::uint64_t getRevision() const noexcept { return m_revision; }
+    constexpr std::uint64_t getTotalLineCount() const noexcept { return m_total_line_count; }
+    constexpr std::size_t getLineCount() const noexcept { return m_line_count; }
+    constexpr std::size_t getHistoryCount() const noexcept { return m_history_count; }
+    constexpr std::size_t getPendingSubmittedLineCount() const noexcept { return m_pending_submitted_line_count; }
+    constexpr ConsoleFlags getFlags() const noexcept { return m_flags; }
+    constexpr bool isStandardStreamsAttached() const noexcept
+    { return has_any_flags(m_flags, ConsoleFlags::eRedirectAllStandardStreams); }
+    constexpr bool isStopRequested() const noexcept { return m_stop_requested; }
+    constexpr bool operator==(const ConsoleSnapshot &) const noexcept = default;
+
+    std::uint64_t m_revision = 0;
+    std::uint64_t m_total_line_count = 0;
+    std::size_t m_line_count = 0;
+    std::size_t m_history_count = 0;
+    std::size_t m_pending_submitted_line_count = 0;
+    ConsoleFlags m_flags = ConsoleFlags::eNone;
+    bool m_stop_requested = false;
 };
 
 struct StorageRequirements
@@ -162,8 +191,8 @@ public:
     static StepReport make_from_stopped(std::uint64_t count = 0) noexcept { return {StepStatus::eStopped, count, {}}; }
     static StepReport make_from_error_code(std::error_code ec, std::uint64_t count = 0) noexcept
     {
-        static_assert(std::to_underlying(StepStatus::eIdle) == 0u and std::to_underlying(StepStatus::eSucceeded) == 1u);
-        return {ec ? StepStatus::eFailed : static_cast<StepStatus>(count != 0u), count, ec};
+        if (ec) { return {StepStatus::eFailed, count, ec}; }
+        return {count != 0u ? StepStatus::eSucceeded : StepStatus::eIdle, count, ec};
     }
 public:
     constexpr StepStatus getStatus() const noexcept { return m_status; }

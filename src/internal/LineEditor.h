@@ -37,11 +37,11 @@ public:
     void setText(std::string_view utf8_text) noexcept;
     void clear() noexcept;
     void pushHistory(std::string_view line) noexcept;
-    std::optional<std::string> feedKey(EditKey key, const completion_callback_t & completer) noexcept;
+    void feedKey(EditKey key, const completion_callback_t & completer) noexcept;
 
+    std::string_view getInputView() const noexcept { return m_state.m_input; }
     std::size_t getHistoryCount() const noexcept { return m_state.m_history.size(); }
-    InputStateView getStateView() const noexcept;
-    std::string copyText() const;
+    InputState copyState() const;
 private:
     LineEditorState m_state;
 };

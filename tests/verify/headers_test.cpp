@@ -9,6 +9,7 @@
 #include <format>
 #include <iostream>
 #include <memory_resource>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -63,12 +64,19 @@ TEST(PublicApi, VersionConceptsColorPaletteAndOptions)
     EXPECT_EQ(con::version(), 1);
     static_assert(con::wakeable_c<con::Console>);
     static_assert(con::wakeable_c<CountingWakeable>);
+    static_assert(con::wakeable_c<con::AnyWakeableRef>);
+    static_assert(std::ranges::contiguous_range<con::ReadBuffer>);
+    static_assert(std::ranges::random_access_range<con::ReadBuffer>);
+    static_assert(std::ranges::sized_range<con::ReadBuffer>);
+    static_assert(std::ranges::common_range<con::ReadBuffer>);
+    static_assert(not std::ranges::borrowed_range<con::ReadBuffer>);
     static_assert(std::is_aggregate_v<con::Rgb>);
     static_assert(std::is_aggregate_v<con::Color>);
     static_assert(std::is_aggregate_v<con::TextStyle>);
     static_assert(std::is_aggregate_v<con::StyledRun>);
     static_assert(std::is_aggregate_v<con::StyledLine>);
-    static_assert(std::is_aggregate_v<con::InputStateView>);
+    static_assert(std::is_aggregate_v<con::InputState>);
+    static_assert(std::is_aggregate_v<con::ConsoleSnapshot>);
     static_assert(con::Color::xterm_color_to_rgb(196u) == con::Rgb {255u, 0u, 0u});
     static_assert(con::Color::xterm_color_to_rgb(232u) == con::Rgb {8u, 8u, 8u});
     static_assert(con::Color::rgb(10u, 20u, 30u).resolveRgb({}) == con::Rgb {10u, 20u, 30u});
@@ -88,6 +96,7 @@ TEST(PublicApi, VersionConceptsColorPaletteAndOptions)
     console_options.addFlags(con::ConsoleFlags::eRedirectAllStandardStreams).removeFlags(con::ConsoleFlags::eForwardOriginalStdin);
     EXPECT_TRUE(con::has_flags(console_options.getFlags(), con::ConsoleFlags::eRedirectAllStandardStreams));
     EXPECT_FALSE(con::has_flags(console_options.getFlags(), con::ConsoleFlags::eForwardOriginalStdin));
+    EXPECT_EQ(std::addressof(console_options.getMemoryResource()), std::pmr::get_default_resource());
     EXPECT_GT(console_options.getStorageRequirements().getSizeInBytes(), 0u);
     EXPECT_EQ(console_options.getStorageRequirements().getSizeInBytes(), con::Console::get_storage_requirements(console_options).getSizeInBytes());
 }
@@ -109,12 +118,15 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
     con::ConsoleOptions console_options;
     console_options.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(8192).setHistoryCapacity(16).setMaxInputBytes(256).setSubmittedQueueCapacity(16);
 
-    const auto req = console_options.getStorageRequirements();
-    std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment() + 1024u);
+    const auto req = console_options.getStorageRequirements() + con::ReadBuffer::get_storage_requirements(console_options);
+    std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment() + 2048u);
     std::pmr::monotonic_buffer_resource mono {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     CountingResource counting {&mono};
     console_options.setMemoryResource(counting);
 
+    con::ReadBuffer read_buffer {counting};
+    EXPECT_EQ(std::addressof(read_buffer.getMemoryResource()), &counting);
+    read_buffer.reserve(console_options);
     auto expected_console = con::Console::create(std::move(console_options));
     ASSERT_TRUE(expected_console.has_value()) << expected_console.error().message();
     auto console = std::move(*expected_console);
@@ -127,17 +139,26 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
     console.write("step 1\rstep 2\rstep 3\n");
     console.feedText("hello ");
     console.feedText("world");
-    (void)console.feedKey(con::EditKey::eBackspace);
+    console.feedKey(con::EditKey::eBackspace);
     (void)console.submitLine("status");
     std::string popped;
     popped.reserve(64);
     EXPECT_TRUE(console.tryPopSubmittedLine(popped));
     EXPECT_EQ(popped, "status");
+    EXPECT_TRUE(read_buffer.sync(console));
+    EXPECT_FALSE(read_buffer.sync(console));
     std::size_t visited = 0;
-    console.visitLines(0, console.getLineCount(), [&](const con::StyledLine & line) {
+    for (const auto & line : read_buffer) {
         visited += line.getRuns().size();
-    });
+    }
+    std::size_t reversed_count = 0;
+    for (const auto & line : read_buffer | std::views::reverse) {
+        (void)line;
+        ++reversed_count;
+    }
     EXPECT_GT(visited, 0u);
+    EXPECT_EQ(reversed_count, console.getSnapshot().getLineCount());
+    EXPECT_EQ(console.copyInputState().getText(), "hello worl");
     EXPECT_EQ(counting.getAllocCount(), 0u);
 }
 
@@ -151,34 +172,60 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
     console.write(";56mRGB\x1b[0m plain\n");
     console.write("Loading 10%\rLoading 50%\rLoading 100%\n");
 
-    ASSERT_EQ(console.getLineCount(), 2u);
+    ASSERT_EQ(console.getSnapshot().getLineCount(), 2u);
     EXPECT_EQ(console.copyLineText(0), "RGB plain");
     EXPECT_EQ(console.copyLineText(1), "Loading 100%");
 
+    con::ReadBuffer read_buf;
+    ASSERT_TRUE(read_buf.sync(console));
+    EXPECT_FALSE(read_buf.sync(console));
+    ASSERT_EQ(read_buf.size(), 2u);
+
     std::vector<con::TextStyle> line0_styles;
-    console.visitLines(0, 1, [&](const con::StyledLine & line) {
-        for (const auto & run : line.getRuns()) { line0_styles.push_back(run.getStyle()); }
-    });
+    for (const auto & run : read_buf[0].getRuns()) { line0_styles.push_back(run.getStyle()); }
     ASSERT_EQ(line0_styles.size(), 2u);
     EXPECT_TRUE(line0_styles[0].isBold());
     EXPECT_EQ(line0_styles[0].getForeground(), con::Color::rgb(12u, 34u, 56u));
     EXPECT_TRUE(line0_styles[1].getForeground().isDefault());
 
+    // Verify random access, reverse view, move stability, and lock-free mutation during read.
+    {
+        EXPECT_EQ(read_buf.front().getRuns().front().getText(), "RGB");
+        EXPECT_EQ(read_buf.back().getRuns().back().getText(), "Loading 100%");
+        std::vector<std::uint64_t> rev_seqs;
+        for (const auto & line : console.readLines() | std::views::reverse) {
+            rev_seqs.push_back(line.getSequence());
+        }
+        ASSERT_EQ(rev_seqs.size(), 2u);
+        EXPECT_GT(rev_seqs[0], rev_seqs[1]);
+
+        con::ReadBuffer moved_buf;
+        moved_buf = std::move(read_buf);
+        ASSERT_EQ(moved_buf.size(), 2u);
+        EXPECT_EQ(moved_buf.front().getRuns().front().getText(), "RGB");
+        // Mutating console while holding moved_buf must not deadlock or disturb the detached snapshot.
+        console.writeLine("concurrent-ok");
+        EXPECT_EQ(moved_buf.size(), 2u);
+        EXPECT_EQ(moved_buf.back().getRuns().back().getText(), "Loading 100%");
+        EXPECT_TRUE(moved_buf.sync(console));
+        EXPECT_EQ(moved_buf.size(), 3u);
+    }
+
     console.write("\x1b[2Jafter-clear\n");
-    ASSERT_EQ(console.getLineCount(), 1u);
+    ASSERT_EQ(console.getSnapshot().getLineCount(), 1u);
     EXPECT_EQ(console.copyLineText(0), "after-clear");
 
     // Verify SGR flags set/clear, standard/bright/256/RGB fg+bg, OSC BEL/ST, private CSI, and ESC[K/3J.
     console.clear();
     console.write("\x1b]0;Window Title\x07\x1b]2;Title ST\x1b\\\x1b[?25l");
     console.write("\x1b[1;2;3;4;7;9;31;42mA\x1b[22;23;24;27;29;91;104mB\x1b[38;5;200;48;2;1;2;3mC\x1b[39;49mD\x1b[mE\n");
-    ASSERT_EQ(console.getLineCount(), 1u);
+    ASSERT_EQ(console.getSnapshot().getLineCount(), 1u);
     EXPECT_EQ(console.copyLineText(0), "ABCDE");
 
     std::vector<con::TextStyle> sgr_styles;
-    console.visitLines(0, 1, [&](const con::StyledLine & line) {
-        for (const auto & run : line.getRuns()) { sgr_styles.push_back(run.getStyle()); }
-    });
+    const auto sgr_lines = console.readLines();
+    ASSERT_EQ(sgr_lines.size(), 1u);
+    for (const auto & run : sgr_lines[0].getRuns()) { sgr_styles.push_back(run.getStyle()); }
     ASSERT_EQ(sgr_styles.size(), 4u); // D and E share default style and coalesce into one run.
     EXPECT_TRUE(sgr_styles[0].isBold() and sgr_styles[0].isDim() and sgr_styles[0].isItalic());
     EXPECT_TRUE(sgr_styles[0].isUnderlined() and sgr_styles[0].isInverse() and sgr_styles[0].isStrikethrough());
@@ -196,17 +243,18 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
     EXPECT_TRUE(sgr_styles[3].getBackground().isDefault());
 
     console.write("wipe-me\x1b[2Kkept\n");
-    ASSERT_EQ(console.getLineCount(), 2u);
+    ASSERT_EQ(console.getSnapshot().getLineCount(), 2u);
     EXPECT_EQ(console.copyLineText(1), "kept");
     console.write("\x1b[3Jfresh\n");
-    ASSERT_EQ(console.getLineCount(), 1u);
+    ASSERT_EQ(console.getSnapshot().getLineCount(), 1u);
     EXPECT_EQ(console.copyLineText(0), "fresh");
 }
 
 TEST(LineEditor, Utf8NavigationHistoryCompletionAndSubmittedQueue)
 {
     CountingWakeable input_wake {};
-    auto expected_console = con::Console::create(con::ConsoleOptions {}.setHistoryCapacity(8).setInputWakeTarget(input_wake));
+    auto expected_console = con::Console::create(
+        con::ConsoleOptions {}.setHistoryCapacity(8).setWakeTarget(input_wake, con::WakeTargetKind::eInput));
     ASSERT_TRUE(expected_console.has_value());
     auto console = std::move(*expected_console);
 
@@ -216,24 +264,24 @@ TEST(LineEditor, Utf8NavigationHistoryCompletionAndSubmittedQueue)
     });
 
     console.feedText("a中😀b");
-    (void)console.feedKey(con::EditKey::eLeft);
-    (void)console.feedKey(con::EditKey::eBackspace);
-    EXPECT_EQ(console.copyInputText(), "a中b");
+    console.feedKey(con::EditKey::eLeft);
+    console.feedKey(con::EditKey::eBackspace);
+    const con::InputState edited_state = console.copyInputState();
+    EXPECT_EQ(edited_state.getText(), "a中b");
+    EXPECT_EQ(edited_state.getCursorByteOffset(), 4u);
+    EXPECT_FALSE(edited_state.getHistoryIndex().has_value());
 
-    const auto submitted1 = console.feedKey(con::EditKey::eEnter);
-    ASSERT_TRUE(submitted1.has_value());
-    EXPECT_EQ(*submitted1, "a中b");
-    EXPECT_EQ(console.copyInputText(), "");
+    console.feedKey(con::EditKey::eEnter);
+    EXPECT_EQ(console.copyInputState().getText(), "");
 
     console.feedText("/he");
-    (void)console.feedKey(con::EditKey::eTab);
-    EXPECT_EQ(console.copyInputText(), "/help");
-    const auto submitted2 = console.feedKey(con::EditKey::eEnter);
-    ASSERT_TRUE(submitted2.has_value());
-    EXPECT_EQ(*submitted2, "/help");
-    EXPECT_EQ(console.getHistoryCount(), 2u);
+    console.feedKey(con::EditKey::eTab);
+    EXPECT_EQ(console.copyInputState().getText(), "/help");
+    console.feedKey(con::EditKey::eEnter);
+    const auto snap = console.getSnapshot();
+    EXPECT_EQ(snap.getHistoryCount(), 2u);
     EXPECT_EQ(input_wake.m_wakes.load(), 2);
-    EXPECT_EQ(console.getPendingSubmittedLineCount(), 2u);
+    EXPECT_EQ(snap.getPendingSubmittedLineCount(), 2u);
 
     std::string popped;
     ASSERT_TRUE(console.tryPopSubmittedLine(popped));
@@ -242,29 +290,36 @@ TEST(LineEditor, Utf8NavigationHistoryCompletionAndSubmittedQueue)
     EXPECT_EQ(popped, "/help");
     EXPECT_FALSE(console.tryPopSubmittedLine(popped));
 
+    // Verify empty Enter submission still enqueues an empty line.
+    console.feedKey(con::EditKey::eEnter);
+    ASSERT_TRUE(console.tryPopSubmittedLine(popped));
+    EXPECT_EQ(popped, "");
+
     console.feedText("draft");
-    (void)console.feedKey(con::EditKey::eUp);
-    EXPECT_EQ(console.copyInputText(), "/help");
-    (void)console.feedKey(con::EditKey::eUp);
-    EXPECT_EQ(console.copyInputText(), "a中b");
-    (void)console.feedKey(con::EditKey::eDown);
-    EXPECT_EQ(console.copyInputText(), "/help");
-    (void)console.feedKey(con::EditKey::eDown);
-    EXPECT_EQ(console.copyInputText(), "draft");
+    console.feedKey(con::EditKey::eUp);
+    EXPECT_EQ(console.copyInputState().getText(), "/help");
+    console.feedKey(con::EditKey::eUp);
+    EXPECT_EQ(console.copyInputState().getText(), "a中b");
+    console.feedKey(con::EditKey::eDown);
+    EXPECT_EQ(console.copyInputState().getText(), "/help");
+    console.feedKey(con::EditKey::eDown);
+    EXPECT_EQ(console.copyInputState().getText(), "draft");
 
     // Verify UTF-8 boundary truncation and StringRing wraparound eviction + empty submission.
     auto bounded = con::Console::create(
         con::ConsoleOptions {}.setMaxInputBytes(5).setHistoryCapacity(2).setSubmittedQueueCapacity(2));
     ASSERT_TRUE(bounded.has_value());
     bounded->feedText("a中b"); // "a" (1) + "中" (3) + "b" (1) = 5 bytes
-    EXPECT_EQ(bounded->copyInputText(), "a中b");
+    EXPECT_EQ(bounded->copyInputState().getText(), "a中b");
     bounded->setInputText("a中😀"); // "a" (1) + "中" (3) + "😀" (4) -> truncates cleanly before "😀"
-    EXPECT_EQ(bounded->copyInputText(), "a中");
+    EXPECT_EQ(bounded->copyInputState().getText(), "a中");
+    bounded->clear(con::ConsoleClearFlags::eInput);
+    EXPECT_EQ(bounded->copyInputState().getText(), "");
 
     (void)bounded->submitLine("");
     (void)bounded->submitLine("first");
     (void)bounded->submitLine("second"); // evicts empty line due to capacity 2
-    EXPECT_EQ(bounded->getPendingSubmittedLineCount(), 2u);
+    EXPECT_EQ(bounded->getSnapshot().getPendingSubmittedLineCount(), 2u);
     ASSERT_TRUE(bounded->tryPopSubmittedLine(popped));
     EXPECT_EQ(popped, "first");
     ASSERT_TRUE(bounded->tryPopSubmittedLine(popped));
@@ -314,7 +369,8 @@ TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
     EXPECT_EQ(console.attachStandardStreams(con::ConsoleFlags::eNone), con::errc::invalid_argument);
     ASSERT_FALSE(static_cast<bool>(console.attachStandardStreams()));
     EXPECT_TRUE(console.isStandardStreamsAttached());
-    EXPECT_FALSE(console.isMirroringOriginalStreams());
+    EXPECT_TRUE(console.getSnapshot().isStandardStreamsAttached());
+    EXPECT_FALSE(con::has_flags(console.getFlags(), con::ConsoleFlags::eMirrorOriginalStreams));
     EXPECT_EQ(console.attachStandardStreams(), con::errc::already_attached);
 
     // No explicit std::flush needed: attachStandardStreams configures unbuffered stdout/stderr.
@@ -324,7 +380,7 @@ TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
     // Wait via platform waitUntil/pump with ZERO background console threads.
     ASSERT_TRUE(wait_for_condition([&] {
         (void)console.pump();
-        return console.getLineCount() >= 2u;
+        return console.getSnapshot().getLineCount() >= 2u;
     }));
     EXPECT_GT(output_wake.m_wakes.load(), 0);
 
@@ -349,7 +405,8 @@ TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
 
     ASSERT_TRUE(wait_for_condition([&] {
         (void)console.pump();
-        for (std::size_t i = 0; i < console.getLineCount(); ++i) {
+        const std::size_t line_count = console.getSnapshot().getLineCount();
+        for (std::size_t i = 0; i < line_count; ++i) {
             if (console.copyLineText(i) == "CLI got: /ping 42") { return true; }
         }
         return false;
@@ -358,13 +415,13 @@ TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
     bool saw_stdout = false;
     bool saw_stderr = false;
     bool saw_echo = false;
-    console.visitLines(0, console.getLineCount(), [&](const con::StyledLine & line) {
+    for (const auto & line : console.readLines()) {
         std::string full;
         for (const auto & r : line.getRuns()) { full.append(r.getText()); }
         if (full == "stdout-banner" and line.getStream() == con::StreamKind::eStdout) { saw_stdout = true; }
         if (full == "stderr-notice" and line.getStream() == con::StreamKind::eStderr) { saw_stderr = true; }
         if (full == "> /ping 42" and line.getStream() == con::StreamKind::eInputEcho) { saw_echo = true; }
-    });
+    }
     EXPECT_TRUE(saw_stdout);
     EXPECT_TRUE(saw_stderr);
     EXPECT_TRUE(saw_echo);
@@ -399,10 +456,10 @@ TEST(IoRedirect, ExternalDriverThreadDrainsHighVolumeFloodNoDeadlock)
     std::cout << "flood-sentinel-end\n";
 
     ASSERT_TRUE(wait_for_condition([&] {
-        const std::size_t n = console.getLineCount();
+        const std::size_t n = console.getSnapshot().getLineCount();
         return n > 0u and console.copyLineText(n - 1u) == "flood-sentinel-end";
     }, std::chrono::milliseconds(3000)));
-    EXPECT_LE(console.getLineCount(), 64u);
+    EXPECT_LE(console.getSnapshot().getLineCount(), 64u);
 
     console.requestStop();
     driver_thread.join();
