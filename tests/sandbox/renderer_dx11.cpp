@@ -83,6 +83,8 @@ public:
 
         m_imgui_ctx = ImGui::CreateContext();
         ImGui::SetCurrentContext(m_imgui_ctx);
+        ImGuiViewport * main_viewport = ImGui::GetMainViewport();
+        main_viewport->PlatformHandle = main_viewport->PlatformHandleRaw = static_cast<void *>(hwnd);
         init_imgui_style_and_fonts(ImGui::GetIO(), dpi_scale);
         return ImGui_ImplDX11_Init(m_device.get(), m_context.get());
     }

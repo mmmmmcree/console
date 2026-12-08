@@ -60,8 +60,12 @@ if(sandbox_has_gui)
         CXX_SCAN_FOR_MODULES OFF
     )
     if(WIN32)
-        target_compile_definitions(console_sandbox_imgui PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-        target_link_libraries(console_sandbox_imgui PUBLIC d3d11 dxgi d3dcompiler)
+        target_compile_definitions(console_sandbox_imgui PRIVATE
+            NOMINMAX
+            WIN32_LEAN_AND_MEAN
+            IMGUI_ENABLE_WIN32_DEFAULT_IME_FUNCTIONS
+        )
+        target_link_libraries(console_sandbox_imgui PUBLIC d3d11 dxgi d3dcompiler imm32)
     elseif(APPLE)
         target_compile_options(console_sandbox_imgui PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
         target_link_libraries(console_sandbox_imgui PUBLIC
