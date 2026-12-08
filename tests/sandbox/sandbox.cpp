@@ -35,35 +35,110 @@ namespace log = lcf::log;
 
 struct WakeSignal
 {
-    void wake() noexcept
-    {
-        m_notified.store(true, std::memory_order_release);
-        m_notified.notify_one();
-    }
-
-    void wait() noexcept
-    {
-        while (not m_notified.exchange(false, std::memory_order_acq_rel)) {
-            m_notified.wait(false, std::memory_order_acquire);
-        }
-    }
+    void wake() noexcept;
+    void wait() noexcept;
 
     std::atomic<bool> m_notified {false};
 };
 
 static_assert(con::wakeable_c<WakeSignal>);
 
+void configure_logger();
+[[nodiscard]] std::optional<std::string> complete_command(std::string_view prefix);
+void run_console_io_loop(con::Console & console);
+void print_cli_help();
+void run_cli_colors_demo();
+void run_cli_progress_demo();
+void dispatch_log_command(std::string_view args);
+[[nodiscard]] bool handle_cli_line(std::string_view sv, std::atomic<bool> & running, win::Display * wake_display_p);
+void run_console_cli_loop(
+    con::Console & console, WakeSignal & input_wake,
+    std::atomic<bool> & running, win::Display * wake_display_p);
+void run_stdin_cli_loop(std::atomic<bool> & running);
+[[nodiscard]] int run_cli_smoke_test();
+[[nodiscard]] int run_cli_mode(bool smoke_mode);
+
+#if LCF_CONSOLE_SANDBOX_HAS_GUI
+
+struct WindowSurface
+{
+    [[nodiscard]] bool isValid() const noexcept;
+    void destroy();
+
+    win::Window m_window {};
+    std::unique_ptr<lcf::console_sandbox::WindowRenderer> m_renderer {};
+};
+
+class GuiSession
+{
+public:
+    [[nodiscard]] bool init(bool smoke_mode);
+    [[nodiscard]] int run();
+private:
+    void openDetachedConsole();
+    void closeDetachedConsole();
+    void toggleDetachedConsole();
+    void processWindowEvents();
+    void drawAppHostPanel(bool & want_toggle_detach);
+    void drawOverlayConsole(const win::WindowStateSnapshot & main_snap, bool & want_toggle_detach);
+    void renderMainWindow(float dt, bool & want_toggle_detach);
+    void renderDetachedConsoleWindow(float dt, bool & want_toggle_detach);
+    [[nodiscard]] int runSmokeTest(std::thread & console_io_thread, std::thread & cli_thread);
+    void shutdown(std::thread & console_io_thread, std::thread & cli_thread);
+private:
+    win::Display m_display {};
+    WakeSignal m_input_wake {};
+    con::Console m_console {};
+    WindowSurface m_main {};
+    WindowSurface m_detached {};
+    lcf::console_sandbox::ConsoleWidget m_console_widget {};
+    std::atomic<bool> m_running {true};
+    bool m_show_overlay_console = true;
+    bool m_smoke_mode = false;
+};
+
+[[nodiscard]] WindowSurface create_window_surface(win::Display & display, const win::WindowOptions & window_options);
+[[nodiscard]] int run_gui_mode(bool smoke_mode);
+
+#endif
+
+} // namespace
+
+int main(int argc, char ** argv)
+{
+    namespace log = lcf::log;
+
+    const std::span<char * const> args {argv + 1, static_cast<std::size_t>(argc > 1 ? argc - 1 : 0)};
+    const bool cli_mode = stdr::any_of(args, [](const char * a) noexcept { return std::string_view {a} == "--cli"; });
+    const bool smoke_mode = stdr::any_of(args, [](const char * a) noexcept { return std::string_view {a} == "--smoke"; });
+
+    configure_logger();
+    log::LogGuard log_guard {};
+
+#if LCF_CONSOLE_SANDBOX_HAS_GUI
+    return cli_mode ? run_cli_mode(smoke_mode) : run_gui_mode(smoke_mode);
+#else
+    return run_cli_mode(smoke_mode);
+#endif
+}
+
+namespace {
+
 constexpr std::array<std::string_view, 9> k_commands {
     "/help", "/log", "/cout", "/cerr", "/colors", "/progress", "/clear", "/quit", "/exit",
 };
 
-std::optional<std::string> complete_command(std::string_view prefix)
+void WakeSignal::wake() noexcept
 {
-    if (prefix.empty() or prefix.front() != '/') { return std::nullopt; }
-    for (const auto cmd : k_commands) {
-        if (cmd.starts_with(prefix)) { return std::string {cmd}; }
+    m_notified.store(true, std::memory_order_release);
+    m_notified.notify_one();
+}
+
+void WakeSignal::wait() noexcept
+{
+    while (not m_notified.exchange(false, std::memory_order_acq_rel)) {
+        m_notified.wait(false, std::memory_order_acquire);
     }
-    return std::nullopt;
 }
 
 void configure_logger()
@@ -74,6 +149,15 @@ void configure_logger()
         .setDispatchMode(log::DispatchMode::eSync)
         .setConsole(log::ConsoleSinkOptions {}.setColorMode(log::ColorMode::eAlways));
     (void)log::configure(std::move(log_options));
+}
+
+std::optional<std::string> complete_command(std::string_view prefix)
+{
+    if (prefix.empty() or prefix.front() != '/') { return std::nullopt; }
+    for (const auto cmd : k_commands) {
+        if (cmd.starts_with(prefix)) { return std::string {cmd}; }
+    }
+    return std::nullopt;
 }
 
 // External I/O pump loop driving Console without internal threads.
@@ -224,31 +308,16 @@ int run_cli_mode(bool smoke_mode)
 
 #if LCF_CONSOLE_SANDBOX_HAS_GUI
 
-struct WindowSurface
+bool WindowSurface::isValid() const noexcept
 {
-    bool isValid() const noexcept { return static_cast<bool>(m_window) and static_cast<bool>(m_renderer); }
-    void destroy()
-    {
-        m_renderer.reset();
-        if (m_window) { (void)m_window.destroy(); }
-    }
+    return static_cast<bool>(m_window) and static_cast<bool>(m_renderer);
+}
 
-    win::Window m_window {};
-    std::unique_ptr<lcf::console_sandbox::WindowRenderer> m_renderer {};
-};
-
-struct GuiSession
+void WindowSurface::destroy()
 {
-    win::Display m_display {};
-    WakeSignal m_input_wake {};
-    con::Console m_console {};
-    WindowSurface m_main {};
-    WindowSurface m_detached {};
-    lcf::console_sandbox::ConsoleWidget m_console_widget {};
-    std::atomic<bool> m_running {true};
-    bool m_show_overlay_console = true;
-    bool m_smoke_mode = false;
-};
+    m_renderer.reset();
+    if (m_window) { (void)m_window.destroy(); }
+}
 
 WindowSurface create_window_surface(win::Display & display, const win::WindowOptions & window_options)
 {
@@ -263,69 +332,124 @@ WindowSurface create_window_surface(win::Display & display, const win::WindowOpt
     return surface;
 }
 
-void open_detached_console(GuiSession & session)
+bool GuiSession::init(bool smoke_mode)
 {
-    if (session.m_detached.isValid()) { return; }
+    auto expected_display = win::Display::create(win::DisplayOptions {}.setMaxWindows(4).setEventQueueCapacity(512));
+    if (not expected_display) { std::cerr << std::format("Display::create failed: {}\n", expected_display.error().message()); return false; }
+    m_display = std::move(*expected_display);
+    m_smoke_mode = smoke_mode;
+
+    con::ConsoleOptions console_options;
+    console_options.addRedirectStreams(con::StandardStreamFlags::eAll)
+        .addFlags(con::ConsoleFlags::eEchoSubmittedInput)
+        .setWakeTarget<con::WakeTargetKind::eOutput>(m_display)
+        .setWakeTarget<con::WakeTargetKind::eInput>(m_input_wake);
+    if (not m_smoke_mode) {
+        console_options.addFlags(con::ConsoleFlags::eMirrorOriginalStreams | con::ConsoleFlags::eForwardOriginalStdin);
+    }
+    auto expected_console = con::make_console(std::move(console_options));
+    if (not expected_console) { std::cerr << std::format("make_console failed: {}\n", expected_console.error().message()); return false; }
+    m_console = std::move(*expected_console);
+    m_console.setCompletionCallback(&complete_command);
+
+    win::WindowOptions main_window_options;
+    main_window_options.setTitle("lcf::console + lcf::win + lcf::log Sandbox (~ Console / F11 Fullscreen)")
+        .setSizeRatio(0.6f, 0.6f);
+    if (m_smoke_mode) { main_window_options.addFlags(win::WindowFlags::eHidden); }
+    m_main = create_window_surface(m_display, main_window_options);
+    if (not m_main.isValid()) { std::cerr << "Failed to initialize main window or GPU renderer.\n"; return false; }
+    return true;
+}
+
+int GuiSession::run()
+{
+    std::thread console_io_thread([this] { run_console_io_loop(m_console); });
+    std::thread cli_thread([this] { run_console_cli_loop(m_console, m_input_wake, m_running, &m_display); });
+
+    if (m_smoke_mode) { return this->runSmokeTest(console_io_thread, cli_thread); }
+
+    auto last_frame = std::chrono::steady_clock::now();
+    while (m_running.load(std::memory_order_acquire)) {
+        this->processWindowEvents();
+        if (not m_running.load(std::memory_order_acquire)) { break; }
+
+        const auto now = std::chrono::steady_clock::now();
+        const float dt = std::chrono::duration<float>(now - last_frame).count();
+        last_frame = now;
+
+        bool want_toggle_detach = false;
+        this->renderMainWindow(dt, want_toggle_detach);
+        this->renderDetachedConsoleWindow(dt, want_toggle_detach);
+        if (want_toggle_detach) { this->toggleDetachedConsole(); }
+    }
+
+    this->shutdown(console_io_thread, cli_thread);
+    return 0;
+}
+
+void GuiSession::openDetachedConsole()
+{
+    if (m_detached.isValid()) { return; }
     win::WindowOptions detached_window_options;
     detached_window_options.setTitle("lcf::console (Detached)").setLogicalSize({760u, 480u});
-    if (session.m_smoke_mode) { detached_window_options.addFlags(win::WindowFlags::eHidden); }
-    session.m_detached = create_window_surface(session.m_display, detached_window_options);
+    if (m_smoke_mode) { detached_window_options.addFlags(win::WindowFlags::eHidden); }
+    m_detached = create_window_surface(m_display, detached_window_options);
 }
 
-void close_detached_console(GuiSession & session)
+void GuiSession::closeDetachedConsole()
 {
-    session.m_detached.destroy();
-    session.m_show_overlay_console = true;
+    m_detached.destroy();
+    m_show_overlay_console = true;
 }
 
-void toggle_detached_console(GuiSession & session)
+void GuiSession::toggleDetachedConsole()
 {
-    if (session.m_detached.isValid()) { close_detached_console(session); }
-    else { open_detached_console(session); }
+    if (m_detached.isValid()) { this->closeDetachedConsole(); }
+    else { this->openDetachedConsole(); }
 }
 
-void process_window_events(GuiSession & session)
+void GuiSession::processWindowEvents()
 {
-    (void)session.m_display.pumpEvents();
+    (void)m_display.pumpEvents();
     std::array<win::Event, 128> batch {};
     bool want_close_detached = false;
 
-    for (const auto & ev : session.m_display.drainEvents(batch)) {
-        const bool is_main = (ev.getWindowId() == session.m_main.m_window.getId());
-        const bool is_det = session.m_detached.isValid() and (ev.getWindowId() == session.m_detached.m_window.getId());
+    for (const auto & ev : m_display.drainEvents(batch)) {
+        const bool is_main = (ev.getWindowId() == m_main.m_window.getId());
+        const bool is_det = m_detached.isValid() and (ev.getWindowId() == m_detached.m_window.getId());
         if (is_main) {
             lcf::console_sandbox::feed_window_event_to_imgui(
-                session.m_main.m_renderer->getImGuiContext(), ev, session.m_main.m_window.getStateSnapshot().getScale().getX());
+                m_main.m_renderer->getImGuiContext(), ev, m_main.m_window.getStateSnapshot().getScale().getX());
         } else if (is_det) {
             lcf::console_sandbox::feed_window_event_to_imgui(
-                session.m_detached.m_renderer->getImGuiContext(), ev, session.m_detached.m_window.getStateSnapshot().getScale().getX());
+                m_detached.m_renderer->getImGuiContext(), ev, m_detached.m_window.getStateSnapshot().getScale().getX());
         }
 
         std::visit([&](const auto & payload) {
             using T = std::decay_t<decltype(payload)>;
             if constexpr (std::is_same_v<T, win::CloseRequestedEvent>) {
-                if (is_main) { session.m_running.store(false, std::memory_order_release); }
+                if (is_main) { m_running.store(false, std::memory_order_release); }
                 else if (is_det) { want_close_detached = true; }
             } else if constexpr (std::is_same_v<T, win::ResizeEvent>) {
-                if (is_main) { session.m_main.m_renderer->resize(payload.getPixelSize()); }
-                else if (is_det) { session.m_detached.m_renderer->resize(payload.getPixelSize()); }
+                if (is_main) { m_main.m_renderer->resize(payload.getPixelSize()); }
+                else if (is_det) { m_detached.m_renderer->resize(payload.getPixelSize()); }
             } else if constexpr (std::is_same_v<T, win::KeyPressedEvent>) {
                 if (is_main and payload.getKey() == win::KeyCode::eF11) {
-                    const auto next_mode = session.m_main.m_window.isFullscreen() ? win::WindowMode::eWindowed : win::WindowMode::eBorderlessFullscreen;
-                    (void)session.m_main.m_window.setWindowMode(next_mode);
+                    const auto next_mode = m_main.m_window.isFullscreen() ? win::WindowMode::eWindowed : win::WindowMode::eBorderlessFullscreen;
+                    (void)m_main.m_window.setWindowMode(next_mode);
                 } else if (is_main and payload.getKey() == win::KeyCode::eGrave) {
-                    ImGui::SetCurrentContext(session.m_main.m_renderer->getImGuiContext());
+                    ImGui::SetCurrentContext(m_main.m_renderer->getImGuiContext());
                     const bool ctrl = win::has_flags(payload.getMods(), win::KeyModFlags::eControl);
-                    if (ctrl or not ImGui::GetIO().WantTextInput) { session.m_show_overlay_console = not session.m_show_overlay_console; }
+                    if (ctrl or not ImGui::GetIO().WantTextInput) { m_show_overlay_console = not m_show_overlay_console; }
                 }
             }
         }, ev.getPayload());
     }
 
-    if (want_close_detached) { close_detached_console(session); }
+    if (want_close_detached) { this->closeDetachedConsole(); }
 }
 
-void draw_app_host_panel(GuiSession & session, bool & want_toggle_detach)
+void GuiSession::drawAppHostPanel(bool & want_toggle_detach)
 {
     ImGui::SetNextWindowPos(ImVec2(16.0f, 16.0f), ImGuiCond_FirstUseEver);
     ImGui::Begin("App Host", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
@@ -338,44 +462,44 @@ void draw_app_host_panel(GuiSession & session, bool & want_toggle_detach)
     ImGui::SameLine();
     if (ImGui::Button("std::cout")) { std::cout << "\x1b[35mDirect std::cout message!\x1b[0m\n"; }
     ImGui::SameLine();
-    if (ImGui::Button(session.m_detached.isValid() ? "Dock Console" : "Pop Out Console")) { want_toggle_detach = true; }
+    if (ImGui::Button(m_detached.isValid() ? "Dock Console" : "Pop Out Console")) { want_toggle_detach = true; }
     ImGui::End();
 }
 
-void draw_overlay_console(GuiSession & session, const win::WindowStateSnapshot & main_snap, bool & want_toggle_detach)
+void GuiSession::drawOverlayConsole(const win::WindowStateSnapshot & main_snap, bool & want_toggle_detach)
 {
-    if (session.m_detached.isValid() or not session.m_show_overlay_console) { return; }
+    if (m_detached.isValid() or not m_show_overlay_console) { return; }
     const ImVec2 disp_sz = ImGui::GetIO().DisplaySize;
     const float pad = 16.0f;
     const float top_y = std::min(disp_sz.y * 0.25f, 130.0f * std::max(1.0f, main_snap.getScale().getX()));
     ImGui::SetNextWindowPos(ImVec2(pad, top_y), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(std::max(320.0f, disp_sz.x - pad * 2.0f), std::max(240.0f, disp_sz.y - top_y - pad)), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Console (In-Window)")) {
-        const auto acts = session.m_console_widget.draw(session.m_console, false);
+        const auto acts = m_console_widget.draw(m_console, false);
         if (acts.m_request_toggle_detach) { want_toggle_detach = true; }
-        if (acts.m_request_close_overlay) { session.m_show_overlay_console = false; }
+        if (acts.m_request_close_overlay) { m_show_overlay_console = false; }
     }
     ImGui::End();
 }
 
-void render_main_window(GuiSession & session, float dt, bool & want_toggle_detach)
+void GuiSession::renderMainWindow(float dt, bool & want_toggle_detach)
 {
-    const auto main_snap = session.m_main.m_window.getStateSnapshot();
+    const auto main_snap = m_main.m_window.getStateSnapshot();
     if (main_snap.isMinimized() or main_snap.getPixelSize().isEmpty()) { return; }
-    lcf::console_sandbox::begin_imgui_window_frame(session.m_main.m_renderer->getImGuiContext(), main_snap, dt);
-    if (not session.m_main.m_renderer->beginFrame(0.08f, 0.11f, 0.16f)) { return; }
-    draw_app_host_panel(session, want_toggle_detach);
-    draw_overlay_console(session, main_snap, want_toggle_detach);
-    session.m_main.m_renderer->endFrame();
+    lcf::console_sandbox::begin_imgui_window_frame(m_main.m_renderer->getImGuiContext(), main_snap, dt);
+    if (not m_main.m_renderer->beginFrame(0.08f, 0.11f, 0.16f)) { return; }
+    this->drawAppHostPanel(want_toggle_detach);
+    this->drawOverlayConsole(main_snap, want_toggle_detach);
+    m_main.m_renderer->endFrame();
 }
 
-void render_detached_console_window(GuiSession & session, float dt, bool & want_toggle_detach)
+void GuiSession::renderDetachedConsoleWindow(float dt, bool & want_toggle_detach)
 {
-    if (not session.m_detached.isValid()) { return; }
-    const auto det_snap = session.m_detached.m_window.getStateSnapshot();
+    if (not m_detached.isValid()) { return; }
+    const auto det_snap = m_detached.m_window.getStateSnapshot();
     if (det_snap.isMinimized() or det_snap.getPixelSize().isEmpty()) { return; }
-    lcf::console_sandbox::begin_imgui_window_frame(session.m_detached.m_renderer->getImGuiContext(), det_snap, dt);
-    if (not session.m_detached.m_renderer->beginFrame(0.07f, 0.08f, 0.10f)) { return; }
+    lcf::console_sandbox::begin_imgui_window_frame(m_detached.m_renderer->getImGuiContext(), det_snap, dt);
+    if (not m_detached.m_renderer->beginFrame(0.07f, 0.08f, 0.10f)) { return; }
     const ImVec2 disp_sz = ImGui::GetIO().DisplaySize;
     ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
     ImGui::SetNextWindowSize(disp_sz);
@@ -383,122 +507,63 @@ void render_detached_console_window(GuiSession & session, float dt, bool & want_
         ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse;
     if (ImGui::Begin("##detached_console", nullptr, k_fill)) {
-        const auto acts = session.m_console_widget.draw(session.m_console, true);
+        const auto acts = m_console_widget.draw(m_console, true);
         if (acts.m_request_toggle_detach) { want_toggle_detach = true; }
     }
     ImGui::End();
-    session.m_detached.m_renderer->endFrame();
+    m_detached.m_renderer->endFrame();
 }
 
-int run_gui_smoke_test(GuiSession & session, std::thread & console_io_thread, std::thread & cli_thread)
+int GuiSession::runSmokeTest(std::thread & console_io_thread, std::thread & cli_thread)
 {
-    (void)session.m_console.submitLine("/log info gui-smoke-hello");
-    (void)session.m_console.submitLine("/colors");
-    open_detached_console(session);
-    if (session.m_detached.isValid()) {
-        lcf::console_sandbox::begin_imgui_window_frame(session.m_detached.m_renderer->getImGuiContext(), session.m_detached.m_window.getStateSnapshot(), 1.0f / 60.0f);
-        if (session.m_detached.m_renderer->beginFrame(0.08f, 0.09f, 0.11f)) {
+    (void)m_console.submitLine("/log info gui-smoke-hello");
+    (void)m_console.submitLine("/colors");
+    this->openDetachedConsole();
+    if (m_detached.isValid()) {
+        lcf::console_sandbox::begin_imgui_window_frame(m_detached.m_renderer->getImGuiContext(), m_detached.m_window.getStateSnapshot(), 1.0f / 60.0f);
+        if (m_detached.m_renderer->beginFrame(0.08f, 0.09f, 0.11f)) {
             ImGui::Begin("Console");
-            (void)session.m_console_widget.draw(session.m_console, true);
+            (void)m_console_widget.draw(m_console, true);
             ImGui::End();
-            session.m_detached.m_renderer->endFrame();
+            m_detached.m_renderer->endFrame();
         }
     }
-    close_detached_console(session);
-    lcf::console_sandbox::begin_imgui_window_frame(session.m_main.m_renderer->getImGuiContext(), session.m_main.m_window.getStateSnapshot(), 1.0f / 60.0f);
-    if (session.m_main.m_renderer->beginFrame(0.08f, 0.10f, 0.14f)) {
+    this->closeDetachedConsole();
+    lcf::console_sandbox::begin_imgui_window_frame(m_main.m_renderer->getImGuiContext(), m_main.m_window.getStateSnapshot(), 1.0f / 60.0f);
+    if (m_main.m_renderer->beginFrame(0.08f, 0.10f, 0.14f)) {
         ImGui::Begin("Console");
-        (void)session.m_console_widget.draw(session.m_console, false);
+        (void)m_console_widget.draw(m_console, false);
         ImGui::End();
-        session.m_main.m_renderer->endFrame();
+        m_main.m_renderer->endFrame();
     }
-    (void)session.m_console.submitLine("/quit");
+    (void)m_console.submitLine("/quit");
     cli_thread.join();
-    session.m_console.requestStop();
+    m_console.requestStop();
     console_io_thread.join();
-    session.m_console.detachStandardStreams();
-    std::cout << std::format("GUI smoke test succeeded (captured {} lines).\n", session.m_console.getSnapshot().getLineCount());
+    m_console.detachStandardStreams();
+    std::cout << std::format("GUI smoke test succeeded (captured {} lines).\n", m_console.getSnapshot().getLineCount());
     return 0;
+}
+
+void GuiSession::shutdown(std::thread & console_io_thread, std::thread & cli_thread)
+{
+    this->closeDetachedConsole();
+    m_main.destroy();
+    m_running.store(false, std::memory_order_release);
+    m_input_wake.wake();
+    if (cli_thread.joinable()) { cli_thread.join(); }
+    m_console.requestStop();
+    if (console_io_thread.joinable()) { console_io_thread.join(); }
+    m_console.detachStandardStreams();
 }
 
 int run_gui_mode(bool smoke_mode)
 {
-    auto expected_display = win::Display::create(win::DisplayOptions {}.setMaxWindows(4).setEventQueueCapacity(512));
-    if (not expected_display) { std::cerr << std::format("Display::create failed: {}\n", expected_display.error().message()); return 1; }
-
     GuiSession session {};
-    session.m_display = std::move(*expected_display);
-    session.m_smoke_mode = smoke_mode;
-
-    con::ConsoleOptions console_options;
-    console_options.addRedirectStreams(con::StandardStreamFlags::eAll)
-        .addFlags(con::ConsoleFlags::eEchoSubmittedInput)
-        .setWakeTarget<con::WakeTargetKind::eOutput>(session.m_display)
-        .setWakeTarget<con::WakeTargetKind::eInput>(session.m_input_wake);
-    if (not smoke_mode) {
-        console_options.addFlags(con::ConsoleFlags::eMirrorOriginalStreams | con::ConsoleFlags::eForwardOriginalStdin);
-    }
-    auto expected_console = con::make_console(std::move(console_options));
-    if (not expected_console) { std::cerr << std::format("make_console failed: {}\n", expected_console.error().message()); return 1; }
-    session.m_console = std::move(*expected_console);
-    session.m_console.setCompletionCallback(&complete_command);
-
-    win::WindowOptions main_window_options;
-    main_window_options.setTitle("lcf::console + lcf::win + lcf::log Sandbox (~ Console / F11 Fullscreen)")
-        .setSizeRatio(0.6f, 0.6f);
-    if (smoke_mode) { main_window_options.addFlags(win::WindowFlags::eHidden); }
-    session.m_main = create_window_surface(session.m_display, main_window_options);
-    if (not session.m_main.isValid()) { std::cerr << "Failed to initialize main window or GPU renderer.\n"; return 1; }
-
-    std::thread console_io_thread([&] { run_console_io_loop(session.m_console); });
-    std::thread cli_thread([&] { run_console_cli_loop(session.m_console, session.m_input_wake, session.m_running, &session.m_display); });
-
-    if (smoke_mode) { return run_gui_smoke_test(session, console_io_thread, cli_thread); }
-
-    auto last_frame = std::chrono::steady_clock::now();
-    while (session.m_running.load(std::memory_order_acquire)) {
-        process_window_events(session);
-        if (not session.m_running.load(std::memory_order_acquire)) { break; }
-
-        const auto now = std::chrono::steady_clock::now();
-        const float dt = std::chrono::duration<float>(now - last_frame).count();
-        last_frame = now;
-
-        bool want_toggle_detach = false;
-        render_main_window(session, dt, want_toggle_detach);
-        render_detached_console_window(session, dt, want_toggle_detach);
-        if (want_toggle_detach) { toggle_detached_console(session); }
-    }
-
-    close_detached_console(session);
-    session.m_main.destroy();
-    session.m_running.store(false, std::memory_order_release);
-    session.m_input_wake.wake();
-    if (cli_thread.joinable()) { cli_thread.join(); }
-    session.m_console.requestStop();
-    if (console_io_thread.joinable()) { console_io_thread.join(); }
-    session.m_console.detachStandardStreams();
-    return 0;
+    if (not session.init(smoke_mode)) { return 1; }
+    return session.run();
 }
 
 #endif
 
 } // namespace
-
-int main(int argc, char ** argv)
-{
-    namespace log = lcf::log;
-
-    const std::span<char * const> args {argv + 1, static_cast<std::size_t>(argc > 1 ? argc - 1 : 0)};
-    const bool cli_mode = stdr::any_of(args, [](const char * a) noexcept { return std::string_view {a} == "--cli"; });
-    const bool smoke_mode = stdr::any_of(args, [](const char * a) noexcept { return std::string_view {a} == "--smoke"; });
-
-    configure_logger();
-    log::LogGuard log_guard {};
-
-#if LCF_CONSOLE_SANDBOX_HAS_GUI
-    return cli_mode ? run_cli_mode(smoke_mode) : run_gui_mode(smoke_mode);
-#else
-    return run_cli_mode(smoke_mode);
-#endif
-}
