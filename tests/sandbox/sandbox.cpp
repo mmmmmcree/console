@@ -33,6 +33,26 @@ namespace {
 
 namespace log = lcf::log;
 
+struct WakeSignal
+{
+    void wake() noexcept
+    {
+        m_notified.store(true, std::memory_order_release);
+        m_notified.notify_one();
+    }
+
+    void wait() noexcept
+    {
+        while (not m_notified.exchange(false, std::memory_order_acq_rel)) {
+            m_notified.wait(false, std::memory_order_acquire);
+        }
+    }
+
+    std::atomic<bool> m_notified {false};
+};
+
+static_assert(con::wakeable_c<WakeSignal>);
+
 constexpr std::array<std::string_view, 9> k_commands {
     "/help", "/log", "/cout", "/cerr", "/colors", "/progress", "/clear", "/quit", "/exit",
 };
@@ -69,7 +89,7 @@ void run_console_io_loop(con::Console & console)
 void print_cli_help()
 {
     std::cout
-        << "\x1b[1;36mAvailable slash commands (read from std::cin):\x1b[0m\n"
+        << "\x1b[1;36mAvailable slash commands:\x1b[0m\n"
         << "  /help                 Show this help\n"
         << "  /log <lvl> <msg>      Log via lcf::log (trace/debug/info/warn/error)\n"
         << "  /cout <text>          Print via std::cout\n"
@@ -140,23 +160,40 @@ bool handle_cli_line(std::string_view sv, std::atomic<bool> & running, win::Disp
     return true;
 }
 
-// Application CLI loop: uses standard std::cin / std::cout / std::cerr and lcf::log directly.
-void run_app_cli_loop(std::atomic<bool> & running, win::Display * wake_display_p)
+// Event-driven CLI loop woken by WakeTargetKind::eInput (no blocking std::getline).
+void run_console_cli_loop(
+    con::Console & console, WakeSignal & input_wake,
+    std::atomic<bool> & running, win::Display * wake_display_p)
 {
     std::cout << "lcf::console sandbox ready. Type '/help' for slash commands.\n";
-    log::info("Logger connected via stdout (zero direct dependency on lcf::console).");
+    log::info("Logger connected via stdout; CLI thread driven by WakeTargetKind::eInput.");
 
+    while (running.load(std::memory_order_acquire)) {
+        while (auto line = console.tryPopSubmittedLine()) {
+            if (not handle_cli_line(*line, running, wake_display_p)) { return; }
+        }
+        if (not running.load(std::memory_order_acquire)) { break; }
+        input_wake.wait();
+    }
+}
+
+void run_stdin_cli_loop(std::atomic<bool> & running)
+{
+    std::cout << "lcf::console sandbox ready (CLI mode). Type '/help' for slash commands.\n";
     std::string line;
     while (running.load(std::memory_order_acquire) and std::getline(std::cin, line)) {
         if (not line.empty() and line.back() == '\r') { line.pop_back(); }
-        if (not handle_cli_line(line, running, wake_display_p)) { break; }
+        if (not handle_cli_line(line, running, nullptr)) { break; }
     }
 }
 
 int run_cli_smoke_test()
 {
+    WakeSignal input_wake {};
     auto expected_console = con::make_console(
-        con::ConsoleOptions {}.addFlags(con::ConsoleFlags::eEchoSubmittedInput));
+        con::ConsoleOptions {}
+            .addFlags(con::ConsoleFlags::eEchoSubmittedInput)
+            .setWakeTarget<con::WakeTargetKind::eInput>(input_wake));
     if (not expected_console) { return 1; }
     auto console = std::move(*expected_console);
     console.setCompletionCallback(&complete_command);
@@ -164,7 +201,7 @@ int run_cli_smoke_test()
 
     std::atomic<bool> running {true};
     std::thread console_io_thread([&] { run_console_io_loop(console); });
-    std::thread cli_thread([&] { run_app_cli_loop(running, nullptr); });
+    std::thread cli_thread([&] { run_console_cli_loop(console, input_wake, running, nullptr); });
 
     (void)console.submitLine("/log info smoke-cli");
     (void)console.submitLine("/quit");
@@ -181,7 +218,7 @@ int run_cli_mode(bool smoke_mode)
 {
     if (smoke_mode) { return run_cli_smoke_test(); }
     std::atomic<bool> running {true};
-    run_app_cli_loop(running, nullptr);
+    run_stdin_cli_loop(running);
     return 0;
 }
 
@@ -203,6 +240,7 @@ struct WindowSurface
 struct GuiSession
 {
     win::Display m_display {};
+    WakeSignal m_input_wake {};
     con::Console m_console {};
     WindowSurface m_main {};
     WindowSurface m_detached {};
@@ -395,7 +433,8 @@ int run_gui_mode(bool smoke_mode)
     con::ConsoleOptions console_options;
     console_options.addRedirectStreams(con::StandardStreamFlags::eAll)
         .addFlags(con::ConsoleFlags::eEchoSubmittedInput)
-        .setWakeTarget<con::WakeTargetKind::eOutput>(session.m_display);
+        .setWakeTarget<con::WakeTargetKind::eOutput>(session.m_display)
+        .setWakeTarget<con::WakeTargetKind::eInput>(session.m_input_wake);
     if (not smoke_mode) {
         console_options.addFlags(con::ConsoleFlags::eMirrorOriginalStreams | con::ConsoleFlags::eForwardOriginalStdin);
     }
@@ -412,7 +451,7 @@ int run_gui_mode(bool smoke_mode)
     if (not session.m_main.isValid()) { std::cerr << "Failed to initialize main window or GPU renderer.\n"; return 1; }
 
     std::thread console_io_thread([&] { run_console_io_loop(session.m_console); });
-    std::thread cli_thread([&] { run_app_cli_loop(session.m_running, &session.m_display); });
+    std::thread cli_thread([&] { run_console_cli_loop(session.m_console, session.m_input_wake, session.m_running, &session.m_display); });
 
     if (smoke_mode) { return run_gui_smoke_test(session, console_io_thread, cli_thread); }
 
@@ -433,11 +472,12 @@ int run_gui_mode(bool smoke_mode)
 
     close_detached_console(session);
     session.m_main.destroy();
-    // Stop console I/O loop first, then detach stdin pipe to unblock std::getline cleanly.
+    session.m_running.store(false, std::memory_order_release);
+    session.m_input_wake.wake();
+    if (cli_thread.joinable()) { cli_thread.join(); }
     session.m_console.requestStop();
     if (console_io_thread.joinable()) { console_io_thread.join(); }
     session.m_console.detachStandardStreams();
-    if (cli_thread.joinable()) { cli_thread.join(); }
     return 0;
 }
 
