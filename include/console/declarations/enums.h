@@ -16,16 +16,24 @@ enum class StreamKind : std::uint8_t
     eInputEcho = 3,
 };
 
+enum class StandardStreamFlags : std::uint8_t
+{
+    eNone = 0x0u,
+    eStdout = 0x1u << 0,
+    eStderr = 0x1u << 1,
+    eStdin = 0x1u << 2,
+    eAll = eStdout | eStderr | eStdin,
+};
+
+template <>
+inline constexpr bool is_enum_flags_v<StandardStreamFlags> = true;
+
 enum class ConsoleFlags : std::uint8_t
 {
     eNone = 0x0u,
-    eRedirectStdout = 0x1u << 0,
-    eRedirectStderr = 0x1u << 1,
-    eRedirectStdin = 0x1u << 2,
-    eMirrorOriginalStreams = 0x1u << 3,
-    eForwardOriginalStdin = 0x1u << 4,
-    eEchoSubmittedInput = 0x1u << 5,
-    eRedirectAllStandardStreams = eRedirectStdout | eRedirectStderr | eRedirectStdin,
+    eMirrorOriginalStreams = 0x1u << 0,
+    eForwardOriginalStdin = 0x1u << 1,
+    eEchoSubmittedInput = 0x1u << 2,
 };
 
 template <>

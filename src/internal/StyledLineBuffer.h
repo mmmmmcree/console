@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <memory_resource>
 #include <optional>
 #include <ranges>
@@ -32,6 +33,13 @@ struct LineSlot
     std::uint32_t m_first_run = 0;
     std::uint32_t m_run_count = 0;
     std::uint32_t m_text_reserved = 0;
+};
+
+struct StyledLineBufferSpec
+{
+    std::size_t m_max_lines = 0;
+    std::size_t m_max_runs = 0;
+    std::size_t m_text_bytes = 0;
 };
 
 struct SnapshotBuffers
@@ -208,10 +216,8 @@ inline bool try_extend_trailing_run(StyledLineRingState & state, LineSlot & acti
     RunSlot & last_run = state.m_run_ring[last_run_index];
     const std::size_t run_end = static_cast<std::size_t>(last_run.m_text_offset) + last_run.m_text_length;
     if (last_run.m_style != style or run_end != state.m_text_tail or state.m_text_tail + chunk.size() > text_capacity) { return false; }
-
     while (state.m_text_used + chunk.size() > text_capacity and state.m_line_count > 1u) { evict_oldest_line(state); }
     if (state.m_text_used + chunk.size() > text_capacity) { return false; }
-
     std::memcpy(state.m_text_ring.data() + state.m_text_tail, chunk.data(), chunk.size());
     state.m_text_tail = ring_index(state.m_text_tail, chunk.size(), text_capacity);
     state.m_text_used += chunk.size();
@@ -237,11 +243,9 @@ inline void append_chunk(StyledLineRingState & state, std::string_view chunk, Te
         state.m_carriage_return_pending = false;
     }
     if (try_extend_trailing_run(state, active, chunk, style)) { return; }
-
     ensure_run_capacity(state);
     const std::optional<TextSpanAllocation> span = reserve_text_span(state, chunk.size());
     if (not span.has_value()) { return; }
-
     LineSlot & current = active_line(state);
     std::memcpy(state.m_text_ring.data() + span->m_offset, chunk.data(), chunk.size());
     const std::size_t run_index = ring_index(state.m_run_head, state.m_run_count, state.m_run_ring.size());
@@ -283,18 +287,18 @@ inline std::span<const StyledRun> copy_line_runs(
 class StyledLineBuffer
 {
 public:
-    static StorageRequirements storage_requirements(std::size_t max_lines, std::size_t max_runs, std::size_t text_bytes) noexcept
+    [[nodiscard]] static StorageRequirements storage_requirements(StyledLineBufferSpec spec) noexcept
     {
-        return StorageRequirements::for_type<char>(text_bytes) +
-            StorageRequirements::for_type<RunSlot>(max_runs) +
-            StorageRequirements::for_type<LineSlot>(max_lines);
+        return StorageRequirements::for_type<char>(spec.m_text_bytes) +
+            StorageRequirements::for_type<RunSlot>(spec.m_max_runs) +
+            StorageRequirements::for_type<LineSlot>(spec.m_max_lines);
     }
 public:
-    StyledLineBuffer(std::pmr::memory_resource * resource_p, std::size_t max_lines, std::size_t max_runs, std::size_t text_bytes) :
+    StyledLineBuffer(std::pmr::memory_resource & resource, StyledLineBufferSpec spec) :
         m_state {
-            .m_text_ring = std::pmr::vector<char>(text_bytes, '\0', resource_p),
-            .m_run_ring = std::pmr::vector<RunSlot>(max_runs, RunSlot {}, resource_p),
-            .m_line_ring = std::pmr::vector<LineSlot>(max_lines, LineSlot {}, resource_p),
+            .m_text_ring = std::pmr::vector<char>(spec.m_text_bytes, '\0', std::addressof(resource)),
+            .m_run_ring = std::pmr::vector<RunSlot>(spec.m_max_runs, RunSlot {}, std::addressof(resource)),
+            .m_line_ring = std::pmr::vector<LineSlot>(spec.m_max_lines, LineSlot {}, std::addressof(resource)),
         }
     {}
 public:
@@ -308,7 +312,6 @@ public:
             text.remove_prefix(chunk_length);
         }
     }
-
     void newline(StreamKind stream) noexcept
     {
         if (not m_state.m_active_line_open) { (void)line_buffer_details::ensure_active_line(m_state, stream); }
@@ -316,12 +319,10 @@ public:
         m_state.m_carriage_return_pending = false;
         ++m_state.m_revision;
     }
-
     void carriageReturn() noexcept
     {
         if (m_state.m_active_line_open) { m_state.m_carriage_return_pending = true; }
     }
-
     void clearActiveLine() noexcept
     {
         if (not m_state.m_active_line_open) { return; }
@@ -329,28 +330,23 @@ public:
         m_state.m_carriage_return_pending = false;
         ++m_state.m_revision;
     }
-
     void clear() noexcept
     {
         m_state.resetCursors();
         ++m_state.m_revision;
     }
-
-    std::uint64_t getRevision() const noexcept { return m_state.m_revision; }
-    std::size_t getLineCount() const noexcept { return m_state.m_line_count; }
-    std::uint64_t getTotalLineCount() const noexcept { return m_state.m_total_lines; }
-
-    void copySnapshot(SnapshotBuffers & buffers) const
+    [[nodiscard]] std::uint64_t getRevision() const noexcept { return m_state.m_revision; }
+    [[nodiscard]] std::size_t getLineCount() const noexcept { return m_state.m_line_count; }
+    [[nodiscard]] std::uint64_t getTotalLineCount() const noexcept { return m_state.m_total_lines; }
+    void copySnapshot(SnapshotBuffers buffers) const
     {
         buffers.m_text.clear();
         buffers.m_runs.clear();
         buffers.m_lines.clear();
         if (m_state.m_line_count == 0u) { return; }
-
         buffers.m_text.reserve(m_state.m_text_used);
         buffers.m_runs.reserve(m_state.m_run_count);
         buffers.m_lines.reserve(m_state.m_line_count);
-
         for (const LineSlot & slot : line_buffer_details::line_slots_view(m_state)) {
             const std::span<const StyledRun> line_runs = line_buffer_details::copy_line_runs(m_state, slot, buffers);
             buffers.m_lines.push_back(StyledLine {
@@ -360,15 +356,14 @@ public:
             });
         }
     }
-
-    std::string copyLineText(std::size_t index) const
+    [[nodiscard]] std::optional<std::string> copyLineText(std::size_t index) const
     {
-        std::string out;
-        if (index >= m_state.m_line_count) { return out; }
+        if (index >= m_state.m_line_count) { return std::nullopt; }
         const LineSlot & slot = m_state.m_line_ring[line_buffer_details::ring_index(m_state.m_line_head, index, m_state.m_line_ring.size())];
         const auto runs = line_buffer_details::line_runs_view(m_state, slot);
-        const std::size_t total_length = std::ranges::fold_left(
-            runs, std::size_t {0u}, [](std::size_t acc, const RunSlot & run_slot) noexcept { return acc + run_slot.m_text_length; });
+        const std::size_t total_length = std::ranges::fold_left(runs, std::size_t {0u},
+            [](std::size_t acc, const RunSlot & run_slot) noexcept { return acc + run_slot.m_text_length; });
+        std::string out;
         out.reserve(total_length);
         for (const RunSlot & run_slot : runs) {
             out.append(m_state.m_text_ring.data() + run_slot.m_text_offset, run_slot.m_text_length);

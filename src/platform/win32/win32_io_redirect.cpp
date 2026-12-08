@@ -18,7 +18,7 @@
 #include <mutex>
 #include <ranges>
 #include <span>
-#include <string>
+#include <utility>
 
 namespace lcf::console::details {
 
@@ -83,7 +83,7 @@ struct Win32OutputChannel
 
 struct ParentConsoleInput
 {
-    std::string m_pending_line {};
+    PendingLineBuffer m_pending_line {};
     wchar_t m_high_surrogate = 0;
 };
 
@@ -99,7 +99,7 @@ void close_handle(HANDLE & handle) noexcept;
 void close_crt_fd(int & fd) noexcept;
 HANDLE restore_standard_fd(int & orig_fd, int target_fd, DWORD std_handle_id, HANDLE fallback_handle) noexcept;
 bool attach_output_channel(std::size_t channel_index, Win32OutputChannel & channel, SavedConsoleCodePage & saved_cp) noexcept;
-bool attach_stdin_channel(Win32StdinChannel & stdin_channel, bool forward_requested, bool & forward_enabled) noexcept;
+bool attach_stdin_channel(Win32StdinChannel & stdin_channel, bool & parent_stdin_available) noexcept;
 bool drain_pipe_once(
     Win32OutputChannel & channel, StreamKind stream,
     const IoRedirectCallbacks & callbacks, const std::atomic<bool> & mirror) noexcept;
@@ -130,30 +130,30 @@ IoRedirector::~IoRedirector() noexcept
     this->detach();
 }
 
-std::error_code IoRedirector::attach(ConsoleFlags flags, IoRedirectCallbacks callbacks) noexcept
+std::error_code IoRedirector::attach(StandardStreamFlags streams, ConsoleFlags behavior_flags, IoRedirectCallbacks callbacks) noexcept
 {
     if (m_attached.load(std::memory_order_acquire)) { return make_error_code(errc::already_attached); }
     PlatformState & state = *m_platform_up;
-    m_callbacks = callbacks;
-    m_mirror.store(has_flags(flags, ConsoleFlags::eMirrorOriginalStreams), std::memory_order_release);
+    m_callbacks = std::move(callbacks);
+    m_mirror.store(has_flags(behavior_flags, ConsoleFlags::eMirrorOriginalStreams), std::memory_order_release);
+    m_forward_parent_stdin.store(has_flags(behavior_flags, ConsoleFlags::eForwardOriginalStdin), std::memory_order_release);
     flush_standard_output_streams();
 
     for (auto && [channel, spec] : std::views::zip(state.m_outputs, k_output_channel_specs)) {
-        if (not has_flags(flags, spec.m_flag)) { continue; }
+        if (not has_flags(streams, spec.m_stream_flag)) { continue; }
         if (not attach_output_channel(spec.m_index, channel, state.m_saved_stdout_cp)) {
             this->detach();
             return make_error_code(errc::io_redirect_failed);
         }
-        m_active_flags |= spec.m_flag;
+        m_active_streams |= spec.m_stream_flag;
     }
 
-    if (has_flags(flags, ConsoleFlags::eRedirectStdin)) {
-        const bool forward_requested = has_flags(flags, ConsoleFlags::eForwardOriginalStdin);
-        if (not attach_stdin_channel(state.m_stdin, forward_requested, m_forward_parent_stdin)) {
+    if (has_flags(streams, StandardStreamFlags::eStdin)) {
+        if (not attach_stdin_channel(state.m_stdin, m_parent_stdin_available)) {
             this->detach();
             return make_error_code(errc::io_redirect_failed);
         }
-        m_active_flags |= ConsoleFlags::eRedirectStdin;
+        m_active_streams |= StandardStreamFlags::eStdin;
     }
 
     m_attached.store(true, std::memory_order_release);
@@ -162,26 +162,26 @@ std::error_code IoRedirector::attach(ConsoleFlags flags, IoRedirectCallbacks cal
 
 void IoRedirector::detach() noexcept
 {
-    if (not m_attached.exchange(false, std::memory_order_acq_rel) and m_active_flags == ConsoleFlags::eNone) { return; }
+    if (not m_attached.exchange(false, std::memory_order_acq_rel) and m_active_streams == StandardStreamFlags::eNone) { return; }
     PlatformState & state = *m_platform_up;
     flush_standard_output_streams();
-    m_forward_parent_stdin = false;
+    m_parent_stdin_available = false;
 
     for (auto && [channel, spec] : std::views::zip(state.m_outputs, k_output_channel_specs)) {
-        if (not has_flags(m_active_flags, spec.m_flag)) { continue; }
+        if (not has_flags(m_active_streams, spec.m_stream_flag)) { continue; }
         channel.m_orig_handle = restore_standard_fd(
             channel.m_orig_fd, k_output_fds[spec.m_index], k_output_std_handles[spec.m_index], channel.m_orig_handle);
     }
     state.m_saved_stdout_cp.restore();
 
-    if (has_flags(m_active_flags, ConsoleFlags::eRedirectStdin)) {
+    if (has_flags(m_active_streams, StandardStreamFlags::eStdin)) {
         {
             std::scoped_lock lock {m_stdin_mutex};
             close_handle(state.m_stdin.m_write_handle);
         }
         (void)restore_standard_fd(state.m_stdin.m_orig_fd, k_stdin_fd, STD_INPUT_HANDLE, state.m_stdin.m_orig_handle);
     }
-    m_active_flags = ConsoleFlags::eNone;
+    m_active_streams = StandardStreamFlags::eNone;
 
     // Drain any bytes still buffered in the pipes now that write ends are closed.
     for (auto && [channel, spec] : std::views::zip(state.m_outputs, k_output_channel_specs)) {
@@ -189,7 +189,8 @@ void IoRedirector::detach() noexcept
         channel.close();
     }
     state.m_stdin.m_orig_handle = nullptr;
-    state.m_stdin.m_parent_input = {};
+    state.m_stdin.m_parent_input.m_pending_line.clear();
+    state.m_stdin.m_parent_input.m_high_surrogate = 0;
     this->wake();
 }
 
@@ -218,7 +219,7 @@ bool IoRedirector::pollOne() noexcept
     for (auto && [channel, spec] : std::views::zip(state.m_outputs, k_output_channel_specs)) {
         if (drain_pipe_once(channel, spec.m_stream, m_callbacks, m_mirror)) { return true; }
     }
-    if (not m_forward_parent_stdin) { return false; }
+    if (not this->isForwardingParentStdin()) { return false; }
     return poll_parent_console_once(state.m_stdin, state.m_outputs[k_stdout_channel_index].m_orig_handle, m_callbacks, m_mirror);
 }
 
@@ -229,7 +230,7 @@ bool IoRedirector::hasPending() const noexcept
     const bool any_output_ready = std::ranges::any_of(
         state.m_outputs, [](const Win32OutputChannel & channel) noexcept { return channel.m_pipe.isReady(); });
     if (any_output_ready) { return true; }
-    if (not m_forward_parent_stdin or not state.m_stdin.m_orig_handle) { return false; }
+    if (not this->isForwardingParentStdin() or not state.m_stdin.m_orig_handle) { return false; }
     DWORD available_events = 0;
     return GetNumberOfConsoleInputEvents(state.m_stdin.m_orig_handle, &available_events) and available_events > 0u;
 }
@@ -245,11 +246,12 @@ std::error_code IoRedirector::waitUntil(clock_t::time_point deadline) noexcept
     for (const Win32OutputChannel & channel : state.m_outputs) {
         if (channel.m_pipe.isWaitable()) { handles[count++] = channel.m_pipe.getEvent(); }
     }
-    if (m_forward_parent_stdin and state.m_stdin.m_orig_handle) { handles[count++] = state.m_stdin.m_orig_handle; }
+    if (this->isForwardingParentStdin() and state.m_stdin.m_orig_handle) { handles[count++] = state.m_stdin.m_orig_handle; }
     if (count == 0u) { return {}; }
 
     const DWORD timeout_ms = compute_wait_timeout_ms<DWORD>(deadline, INFINITE, static_cast<std::int64_t>(INFINITE - 1u));
     const DWORD wait_result = WaitForMultipleObjects(count, handles.data(), FALSE, timeout_ms);
+    if (wait_result == WAIT_FAILED) { return {static_cast<int>(GetLastError()), std::system_category()}; }
     if (wait_result == WAIT_OBJECT_0 and state.m_wake_event) { (void)this->consumeWakeFlag(); }
     return {};
 }
@@ -345,7 +347,7 @@ bool attach_output_channel(std::size_t channel_index, Win32OutputChannel & chann
     return true;
 }
 
-bool attach_stdin_channel(Win32StdinChannel & stdin_channel, bool forward_requested, bool & forward_enabled) noexcept
+bool attach_stdin_channel(Win32StdinChannel & stdin_channel, bool & parent_stdin_available) noexcept
 {
     int saved_fd = _dup(k_stdin_fd);
     HANDLE fallback_handle = GetStdHandle(STD_INPUT_HANDLE);
@@ -374,9 +376,10 @@ bool attach_stdin_channel(Win32StdinChannel & stdin_channel, bool forward_reques
     stdin_channel.m_orig_fd = saved_fd;
     stdin_channel.m_orig_handle = live_orig_handle;
     stdin_channel.m_write_handle = write_handle;
-    if (forward_requested and live_orig_handle and live_orig_handle != INVALID_HANDLE_VALUE) {
+    parent_stdin_available = false;
+    if (live_orig_handle and live_orig_handle != INVALID_HANDLE_VALUE) {
         DWORD mode = 0;
-        forward_enabled = (GetConsoleMode(live_orig_handle, &mode) != FALSE);
+        parent_stdin_available = (GetConsoleMode(live_orig_handle, &mode) != FALSE);
     }
     return true;
 }
@@ -385,10 +388,10 @@ bool drain_pipe_once(
     Win32OutputChannel & channel, StreamKind stream,
     const IoRedirectCallbacks & callbacks, const std::atomic<bool> & mirror) noexcept
 {
-    std::string_view chunk {};
-    if (not channel.m_pipe.tryRead(chunk)) { return false; }
-    callbacks.emitOutput(stream, chunk);
-    if (mirror.load(std::memory_order_acquire)) { write_all_handle(channel.m_orig_handle, chunk); }
+    const std::optional<std::string_view> chunk = channel.m_pipe.tryRead();
+    if (not chunk.has_value()) { return false; }
+    callbacks.emitOutput(stream, *chunk);
+    if (mirror.load(std::memory_order_acquire)) { write_all_handle(channel.m_orig_handle, *chunk); }
     channel.m_pipe.arm();
     return true;
 }
@@ -406,11 +409,9 @@ void drain_all_on_close(
 void append_and_mirror_codepoint(
     char32_t codepoint, ParentConsoleInput & input, HANDLE orig_stdout, const std::atomic<bool> & mirror) noexcept
 {
-    const std::size_t previous_size = input.m_pending_line.size();
-    encode_codepoint_utf8(codepoint, input.m_pending_line);
-    if (mirror.load(std::memory_order_acquire)) {
-        write_all_handle(orig_stdout, std::string_view {input.m_pending_line}.substr(previous_size));
-    }
+    const Utf8Encoded encoded = encode_utf8(codepoint);
+    if (encoded.isEmpty() or not input.m_pending_line.append(encoded.view())) { return; }
+    if (mirror.load(std::memory_order_acquire)) { write_all_handle(orig_stdout, encoded.view()); }
 }
 
 void handle_parent_enter(
@@ -418,7 +419,7 @@ void handle_parent_enter(
     const IoRedirectCallbacks & callbacks, const std::atomic<bool> & mirror) noexcept
 {
     if (mirror.load(std::memory_order_acquire)) { write_all_handle(orig_stdout, "\r\n"); }
-    callbacks.emitParentStdin(input.m_pending_line);
+    callbacks.emitParentStdin(input.m_pending_line.view());
     input.m_pending_line.clear();
     input.m_high_surrogate = 0;
 }
@@ -426,8 +427,9 @@ void handle_parent_enter(
 void handle_parent_backspace(ParentConsoleInput & input, HANDLE orig_stdout, const std::atomic<bool> & mirror) noexcept
 {
     input.m_high_surrogate = 0;
-    if (input.m_pending_line.empty()) { return; }
-    pop_utf8_codepoint(input.m_pending_line);
+    if (input.m_pending_line.isEmpty()) { return; }
+    const std::string_view current = input.m_pending_line.view();
+    input.m_pending_line.truncate(prev_utf8_index(current, current.size()));
     if (mirror.load(std::memory_order_acquire)) { write_all_handle(orig_stdout, "\b \b"); }
 }
 

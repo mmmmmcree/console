@@ -15,6 +15,7 @@ inline constexpr std::size_t k_default_max_runs = 16384u;
 inline constexpr std::size_t k_default_history_capacity = 256u;
 inline constexpr std::size_t k_default_max_input_bytes = 4096u;
 inline constexpr std::size_t k_default_submitted_queue_capacity = 64u;
+inline constexpr StandardStreamFlags k_default_redirect_streams = StandardStreamFlags::eNone;
 inline constexpr ConsoleFlags k_default_console_flags = ConsoleFlags::eNone;
 inline constexpr std::string_view k_default_input_prompt = "> ";
 

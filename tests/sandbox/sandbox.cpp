@@ -16,6 +16,7 @@
 #include <format>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <string>
@@ -36,13 +37,13 @@ constexpr std::array<std::string_view, 9> k_commands {
     "/help", "/log", "/cout", "/cerr", "/colors", "/progress", "/clear", "/quit", "/exit",
 };
 
-std::string complete_command(std::string_view prefix)
+std::optional<std::string> complete_command(std::string_view prefix)
 {
-    if (prefix.empty() or prefix.front() != '/') { return {}; }
+    if (prefix.empty() or prefix.front() != '/') { return std::nullopt; }
     for (const auto cmd : k_commands) {
         if (cmd.starts_with(prefix)) { return std::string {cmd}; }
     }
-    return {};
+    return std::nullopt;
 }
 
 void configure_logger()
@@ -392,7 +393,8 @@ int run_gui_mode(bool smoke_mode)
     session.m_smoke_mode = smoke_mode;
 
     con::ConsoleOptions console_options;
-    console_options.addFlags(con::ConsoleFlags::eRedirectAllStandardStreams | con::ConsoleFlags::eEchoSubmittedInput)
+    console_options.addRedirectStreams(con::StandardStreamFlags::eAll)
+        .addFlags(con::ConsoleFlags::eEchoSubmittedInput)
         .setWakeTarget<con::WakeTargetKind::eOutput>(session.m_display);
     if (not smoke_mode) {
         console_options.addFlags(con::ConsoleFlags::eMirrorOriginalStreams | con::ConsoleFlags::eForwardOriginalStdin);

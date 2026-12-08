@@ -3,6 +3,7 @@
 #include "internal/utf8.h"
 
 #include <cstddef>
+#include <memory>
 
 namespace lcf::console::details {
 
@@ -16,7 +17,6 @@ void erase_before_cursor(LineEditorState & state) noexcept;
 void erase_at_cursor(LineEditorState & state) noexcept;
 void step_history_older(LineEditorState & state) noexcept;
 void step_history_newer(LineEditorState & state) noexcept;
-void apply_completion(LineEditorState & state, const LineEditor::completion_callback_t & completer) noexcept;
 void commit_current_input(LineEditorState & state) noexcept;
 
 } // namespace
@@ -27,13 +27,13 @@ StorageRequirements LineEditor::storage_requirements(std::size_t max_input_bytes
     return string_buf + string_buf + StringRing::storage_requirements(history_capacity, max_input_bytes);
 }
 
-LineEditor::LineEditor(std::pmr::memory_resource * resource_p, std::size_t max_input_bytes, std::size_t history_capacity) :
+LineEditor::LineEditor(std::pmr::memory_resource & resource, std::size_t max_input_bytes, std::size_t history_capacity) :
     m_state {
         .m_max_input_bytes = max_input_bytes,
-        .m_input = std::pmr::string {resource_p},
-        .m_draft = std::pmr::string {resource_p},
+        .m_input = std::pmr::string {std::addressof(resource)},
+        .m_draft = std::pmr::string {std::addressof(resource)},
         .m_cursor = 0,
-        .m_history = StringRing {resource_p, history_capacity, max_input_bytes},
+        .m_history = StringRing {resource, history_capacity, max_input_bytes},
     }
 {
     m_state.m_input.reserve(max_input_bytes);
@@ -69,7 +69,7 @@ void LineEditor::pushHistory(std::string_view line) noexcept
     push_history_entry(m_state.m_history, line);
 }
 
-void LineEditor::feedKey(EditKey key, const completion_callback_t & completer) noexcept
+void LineEditor::feedKey(EditKey key) noexcept
 {
     switch (key) {
         case EditKey::eBackspace: { erase_before_cursor(m_state); } break;
@@ -81,7 +81,7 @@ void LineEditor::feedKey(EditKey key, const completion_callback_t & completer) n
         case EditKey::eUp: { step_history_older(m_state); } break;
         case EditKey::eDown: { step_history_newer(m_state); } break;
         case EditKey::eEscape: { this->clear(); } break;
-        case EditKey::eTab: { apply_completion(m_state, completer); } break;
+        case EditKey::eTab: { break; }
         case EditKey::eEnter: { commit_current_input(m_state); } break;
     }
 }
@@ -106,9 +106,9 @@ void assign_buffer(LineEditorState & state, std::string_view text) noexcept
 
 void push_history_entry(StringRing & history, std::string_view line) noexcept
 {
-    if (line.empty() or history.storageBytes() == 0u) { return; }
-    if (not history.isEmpty() and history.back() == line) { return; }
-    const std::string_view clipped = truncate_utf8(line, history.storageBytes());
+    if (line.empty() or history.getStorageBytes() == 0u) { return; }
+    if (history.back() == line) { return; }
+    const std::string_view clipped = truncate_utf8(line, history.getStorageBytes());
     if (clipped.empty()) { return; }
     history.push(clipped);
 }
@@ -142,7 +142,7 @@ void step_history_older(LineEditorState & state) noexcept
     } else if (*history_cursor > 0u) {
         --(*history_cursor);
     }
-    assign_buffer(state, history.at(*history_cursor));
+    if (const auto entry = history.at(*history_cursor)) { assign_buffer(state, *entry); }
 }
 
 void step_history_newer(LineEditorState & state) noexcept
@@ -151,26 +151,11 @@ void step_history_newer(LineEditorState & state) noexcept
     if (not history_cursor.has_value()) { return; }
     if (*history_cursor + 1u < history.size()) {
         ++(*history_cursor);
-        assign_buffer(state, history.at(*history_cursor));
+        if (const auto entry = history.at(*history_cursor)) { assign_buffer(state, *entry); }
         return;
     }
     history_cursor.reset();
     assign_buffer(state, draft);
-}
-
-std::string invoke_completer(const LineEditor::completion_callback_t & completer, std::string_view input) noexcept
-{
-    try { return completer(input); }
-    catch (...) { return {}; }
-}
-
-void apply_completion(LineEditorState & state, const LineEditor::completion_callback_t & completer) noexcept
-{
-    if (not completer) { return; }
-    const std::string completed = invoke_completer(completer, state.m_input);
-    if (completed.empty()) { return; }
-    assign_buffer(state, completed);
-    state.m_history_cursor.reset();
 }
 
 void commit_current_input(LineEditorState & state) noexcept

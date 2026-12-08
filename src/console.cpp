@@ -17,6 +17,7 @@
 #include <memory>
 #include <memory_resource>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <string>
 #include <string_view>
@@ -35,15 +36,16 @@ struct ReadBufferSyncTarget
 
 struct ConsoleImpl
 {
+    static constexpr std::size_t k_wake_target_count = 2u;
     using clock_t = Console::clock_t;
     using completion_callback_t = Console::completion_callback_t;
     using line_callback_t = Console::line_callback_t;
 
-    static StorageRequirements storage_requirements(const ConsoleOptions & options) noexcept;
-    static std::expected<ConsoleImpl *, std::error_code> create(const ConsoleOptions & options) noexcept;
+    [[nodiscard]] static StorageRequirements storage_requirements(const ConsoleOptions & options) noexcept;
+    [[nodiscard]] static std::expected<ConsoleImpl *, std::error_code> create(const ConsoleOptions & options) noexcept;
     static void destroy(ConsoleImpl * impl_p) noexcept;
 
-    ConsoleImpl(std::pmr::memory_resource * resource_p, const ConsoleOptions & options);
+    ConsoleImpl(std::pmr::memory_resource & resource, const ConsoleOptions & options);
     ConsoleImpl(const ConsoleImpl &) = delete;
     ConsoleImpl & operator=(const ConsoleImpl &) = delete;
     ~ConsoleImpl() noexcept { this->detachStandardStreams(); }
@@ -52,24 +54,25 @@ struct ConsoleImpl
     void writeLine(std::string_view utf8_ansi, StreamKind stream) noexcept;
     void clear(ConsoleClearFlags targets) noexcept;
 
-    std::error_code attachStandardStreams(ConsoleFlags streams) noexcept;
+    [[nodiscard]] std::error_code attachStandardStreams(StandardStreamFlags streams) noexcept;
     void detachStandardStreams() noexcept;
-    bool isStandardStreamsAttached() const noexcept { return m_redirector.isAttached(); }
-    ConsoleFlags getFlags() const noexcept;
+    [[nodiscard]] StandardStreamFlags getAttachedStandardStreams() const noexcept;
+    [[nodiscard]] bool isStandardStreamsAttached() const noexcept { return m_redirector.isAttached(); }
+    [[nodiscard]] ConsoleFlags getFlags() const noexcept;
     void addFlags(ConsoleFlags flags) noexcept;
     void removeFlags(ConsoleFlags flags) noexcept;
 
-    StepReport pump(std::size_t max_count) noexcept;
-    std::error_code waitUntil(clock_t::time_point deadline) noexcept;
-    bool canWait() const noexcept;
-    bool hasPending() const noexcept { return m_redirector.hasPending(); }
+    [[nodiscard]] StepReport pump(std::size_t max_count) noexcept;
+    [[nodiscard]] std::error_code waitUntil(clock_t::time_point deadline) noexcept;
+    [[nodiscard]] bool canWait() const noexcept;
+    [[nodiscard]] bool hasPending() const noexcept { return m_redirector.hasPending(); }
     void wake() noexcept { m_redirector.wake(); }
     void requestStop() noexcept;
-    bool isStopRequested() const noexcept { return m_stop_requested.load(std::memory_order_acquire); }
+    [[nodiscard]] bool isStopRequested() const noexcept { return m_stop_requested.load(std::memory_order_acquire); }
 
-    std::error_code submitLine(std::string_view utf8_line) noexcept;
-    bool tryPopSubmittedLine(std::string & out) noexcept;
-    std::error_code writeStdinBytes(std::string_view utf8_bytes) noexcept { return m_redirector.writeStdin(utf8_bytes); }
+    [[nodiscard]] std::error_code submitLine(std::string_view utf8_line) noexcept;
+    [[nodiscard]] std::optional<std::string> tryPopSubmittedLine();
+    [[nodiscard]] std::error_code writeStdinBytes(std::string_view utf8_bytes) noexcept { return m_redirector.writeStdin(utf8_bytes); }
     void feedText(std::string_view utf8_text) noexcept;
     void feedKey(EditKey key) noexcept;
     void setInputText(std::string_view utf8_text) noexcept;
@@ -78,11 +81,11 @@ struct ConsoleImpl
     void setCompletionCallback(completion_callback_t callback) noexcept;
     void setLineCallback(line_callback_t callback) noexcept;
 
-    std::uint64_t getRevision() const noexcept { return m_revision.load(std::memory_order_acquire); }
-    ConsoleSnapshot getSnapshot() const noexcept;
-    std::string copyLineText(std::size_t index) const;
-    InputState copyInputState() const;
-    bool syncReadBuffer(ReadBufferSyncTarget & target) const;
+    [[nodiscard]] std::uint64_t getRevision() const noexcept { return m_revision.load(std::memory_order_acquire); }
+    [[nodiscard]] ConsoleSnapshot getSnapshot() const noexcept;
+    [[nodiscard]] std::optional<std::string> copyLineText(std::size_t index) const;
+    [[nodiscard]] InputState copyInputState() const;
+    [[nodiscard]] bool syncReadBuffer(ReadBufferSyncTarget & target) const;
 
     std::uint64_t m_instance_id = 0;
     std::pmr::memory_resource * m_resource_p = nullptr;
@@ -94,8 +97,9 @@ struct ConsoleImpl
     AnsiStreamParser m_stdout_parser {};
     AnsiStreamParser m_stderr_parser {};
     std::pmr::string m_prompt;
+    StandardStreamFlags m_attached_streams = StandardStreamFlags::eNone;
     ConsoleFlags m_flags = config::k_default_console_flags;
-    std::array<AnyWakeableRef, 2> m_wake_targets {};
+    std::array<AnyWakeableRef, k_wake_target_count> m_wake_targets {};
     completion_callback_t m_completion_callback {};
     line_callback_t m_line_callback {};
     IoRedirector m_redirector {};
@@ -164,11 +168,6 @@ void Console::ImplDeleter::operator()(details::ConsoleImpl * impl_p) const noexc
     details::ConsoleImpl::destroy(impl_p);
 }
 
-StorageRequirements ConsoleOptions::getStorageRequirements() const noexcept
-{
-    return Console::get_storage_requirements(*this);
-}
-
 StorageRequirements Console::get_storage_requirements(const ConsoleOptions & options) noexcept
 {
     return details::ConsoleImpl::storage_requirements(options);
@@ -189,8 +188,9 @@ Console & Console::operator=(Console &&) noexcept = default;
 void Console::write(std::string_view utf8_ansi, StreamKind stream) noexcept { assert(m_impl_up != nullptr); m_impl_up->write(utf8_ansi, stream); }
 void Console::writeLine(std::string_view utf8_ansi, StreamKind stream) noexcept { assert(m_impl_up != nullptr); m_impl_up->writeLine(utf8_ansi, stream); }
 void Console::clear(ConsoleClearFlags targets) noexcept { assert(m_impl_up != nullptr); m_impl_up->clear(targets); }
-std::error_code Console::attachStandardStreams(ConsoleFlags streams) noexcept { assert(m_impl_up != nullptr); return m_impl_up->attachStandardStreams(streams); }
+std::error_code Console::attachStandardStreams(StandardStreamFlags streams) noexcept { assert(m_impl_up != nullptr); return m_impl_up->attachStandardStreams(streams); }
 void Console::detachStandardStreams() noexcept { assert(m_impl_up != nullptr); m_impl_up->detachStandardStreams(); }
+StandardStreamFlags Console::getAttachedStandardStreams() const noexcept { assert(m_impl_up != nullptr); return m_impl_up->getAttachedStandardStreams(); }
 bool Console::isStandardStreamsAttached() const noexcept { assert(m_impl_up != nullptr); return m_impl_up->isStandardStreamsAttached(); }
 ConsoleFlags Console::getFlags() const noexcept { assert(m_impl_up != nullptr); return m_impl_up->getFlags(); }
 void Console::addFlags(ConsoleFlags flags) noexcept { assert(m_impl_up != nullptr); m_impl_up->addFlags(flags); }
@@ -204,7 +204,7 @@ void Console::wake() noexcept { assert(m_impl_up != nullptr); m_impl_up->wake();
 void Console::requestStop() noexcept { assert(m_impl_up != nullptr); m_impl_up->requestStop(); }
 bool Console::isStopRequested() const noexcept { assert(m_impl_up != nullptr); return m_impl_up->isStopRequested(); }
 std::error_code Console::submitLine(std::string_view utf8_line) noexcept { assert(m_impl_up != nullptr); return m_impl_up->submitLine(utf8_line); }
-bool Console::tryPopSubmittedLine(std::string & out) noexcept { assert(m_impl_up != nullptr); return m_impl_up->tryPopSubmittedLine(out); }
+std::optional<std::string> Console::tryPopSubmittedLine() { assert(m_impl_up != nullptr); return m_impl_up->tryPopSubmittedLine(); }
 std::error_code Console::writeStdinBytes(std::string_view utf8_bytes) noexcept { assert(m_impl_up != nullptr); return m_impl_up->writeStdinBytes(utf8_bytes); }
 void Console::feedText(std::string_view utf8_text) noexcept { assert(m_impl_up != nullptr); m_impl_up->feedText(utf8_text); }
 void Console::feedKey(EditKey key) noexcept { assert(m_impl_up != nullptr); m_impl_up->feedKey(key); }
@@ -214,7 +214,7 @@ void Console::setCompletionCallback(completion_callback_t callback) noexcept { a
 void Console::setLineCallback(line_callback_t callback) noexcept { assert(m_impl_up != nullptr); m_impl_up->setLineCallback(std::move(callback)); }
 std::uint64_t Console::getRevision() const noexcept { assert(m_impl_up != nullptr); return m_impl_up->getRevision(); }
 ConsoleSnapshot Console::getSnapshot() const noexcept { assert(m_impl_up != nullptr); return m_impl_up->getSnapshot(); }
-std::string Console::copyLineText(std::size_t index) const { assert(m_impl_up != nullptr); return m_impl_up->copyLineText(index); }
+std::optional<std::string> Console::copyLineText(std::size_t index) const { assert(m_impl_up != nullptr); return m_impl_up->copyLineText(index); }
 InputState Console::copyInputState() const { assert(m_impl_up != nullptr); return m_impl_up->copyInputState(); }
 
 ReadBuffer Console::readLines(std::pmr::memory_resource & resource) const
@@ -232,10 +232,6 @@ namespace lcf::console::details {
 
 namespace {
 
-constexpr ConsoleFlags k_runtime_behavior_flags =
-    ConsoleFlags::eMirrorOriginalStreams |
-    ConsoleFlags::eForwardOriginalStdin |
-    ConsoleFlags::eEchoSubmittedInput;
 constexpr std::size_t k_prompt_storage_slack = 32u;
 constexpr std::uint8_t k_prompt_color_index = 14u; // ANSI bright cyan
 constexpr std::uint8_t k_echo_color_index = 15u; // ANSI bright white
@@ -243,7 +239,16 @@ constexpr std::size_t k_stdin_stack_buffer_bytes = 512u;
 
 std::atomic<std::uint64_t> g_next_console_id {1};
 
-bool has_valid_options(const ConsoleOptions & options) noexcept
+[[nodiscard]] constexpr StyledLineBufferSpec make_line_buffer_spec(const ConsoleOptions & options) noexcept
+{
+    return {
+        .m_max_lines = options.getMaxLines(),
+        .m_max_runs = options.getMaxRuns(),
+        .m_text_bytes = options.getTextBufferBytes(),
+    };
+}
+
+[[nodiscard]] bool has_valid_options(const ConsoleOptions & options) noexcept
 {
     return options.getMaxLines() > 0u and
         options.getMaxRuns() > 0u and
@@ -292,7 +297,7 @@ void echo_submitted_line_unlocked(ConsoleImpl & impl, std::string_view utf8_line
     impl.m_revision.store(impl.m_buffer.getRevision(), std::memory_order_release);
 }
 
-std::error_code forward_line_to_stdin(IoRedirector & redirector, std::string_view utf8_line) noexcept
+[[nodiscard]] std::error_code forward_line_to_stdin(IoRedirector & redirector, std::string_view utf8_line) noexcept
 {
     std::array<char, k_stdin_stack_buffer_bytes> stack_buf {};
     if (utf8_line.size() < stack_buf.size()) {
@@ -324,7 +329,7 @@ void invoke_line_callback(ConsoleImpl & impl, std::string_view utf8_line) noexce
     try { callback(utf8_line); } catch (...) {}
 }
 
-std::error_code finish_submit_line(ConsoleImpl & impl, std::string_view utf8_line) noexcept
+[[nodiscard]] std::error_code finish_submit_line(ConsoleImpl & impl, std::string_view utf8_line) noexcept
 {
     std::error_code ec {};
     if (impl.m_redirector.isAttached()) { ec = forward_line_to_stdin(impl.m_redirector, utf8_line); }
@@ -334,58 +339,74 @@ std::error_code finish_submit_line(ConsoleImpl & impl, std::string_view utf8_lin
     return ec;
 }
 
-bool copy_input_line(
-    std::string_view source, std::span<char> stack_buf, std::string & heap_buf, std::string_view & out_view) noexcept
+[[nodiscard]] std::optional<std::string_view> copy_input_line(
+    std::string_view source, std::span<char> stack_buf, std::string & heap_buf) noexcept
 {
     if (source.size() <= stack_buf.size()) {
         if (not source.empty()) { std::memcpy(stack_buf.data(), source.data(), source.size()); }
-        out_view = {stack_buf.data(), source.size()};
-        return true;
+        return std::string_view {stack_buf.data(), source.size()};
     }
     try {
         heap_buf.assign(source);
     } catch (const std::exception &) {
-        return false;
+        return std::nullopt;
     }
-    out_view = heap_buf;
-    return true;
+    return std::string_view {heap_buf};
 }
 
 void submit_editor_line(ConsoleImpl & impl) noexcept
 {
     std::array<char, k_stdin_stack_buffer_bytes> stack_buf {};
     std::string heap_buf {};
-    std::string_view submitted {};
+    std::optional<std::string_view> submitted {};
     {
         std::scoped_lock lock {impl.m_mutex};
-        if (not copy_input_line(impl.m_editor.getInputView(), stack_buf, heap_buf, submitted)) { return; }
-        impl.m_editor.feedKey(EditKey::eEnter, {});
-        impl.m_submitted.push(submitted);
-        echo_submitted_line_unlocked(impl, submitted);
+        submitted = copy_input_line(impl.m_editor.getInputView(), stack_buf, heap_buf);
+        if (not submitted) { return; }
+        impl.m_editor.feedKey(EditKey::eEnter);
+        impl.m_submitted.push(*submitted);
+        echo_submitted_line_unlocked(impl, *submitted);
     }
-    (void)finish_submit_line(impl, submitted);
+    (void)finish_submit_line(impl, *submitted);
+}
+
+void complete_editor_line(ConsoleImpl & impl) noexcept
+{
+    ConsoleImpl::completion_callback_t completer {};
+    {
+        std::scoped_lock lock {impl.m_callback_mutex};
+        completer = impl.m_completion_callback;
+    }
+    if (not completer) { return; }
+
+    std::array<char, k_stdin_stack_buffer_bytes> stack_buf {};
+    std::string heap_buf {};
+    std::optional<std::string_view> current_input {};
+    {
+        std::shared_lock lock {impl.m_mutex};
+        current_input = copy_input_line(impl.m_editor.getInputView(), stack_buf, heap_buf);
+    }
+    if (not current_input) { return; }
+
+    std::optional<std::string> completed {};
+    try { completed = completer(*current_input); }
+    catch (...) { return; }
+    if (not completed) { return; }
+
+    std::scoped_lock lock {impl.m_mutex};
+    if (impl.m_editor.getInputView() == *current_input) { impl.m_editor.setText(*completed); }
 }
 
 void update_runtime_flags(ConsoleImpl & impl, ConsoleFlags flags, bool enable) noexcept
 {
-    const ConsoleFlags delta = flags & k_runtime_behavior_flags;
-    if (delta == ConsoleFlags::eNone) { return; }
+    if (flags == ConsoleFlags::eNone) { return; }
     ConsoleFlags updated = ConsoleFlags::eNone;
     {
         std::scoped_lock lock {impl.m_mutex};
-        updated = enable ? (impl.m_flags |= delta) : (impl.m_flags &= ~delta);
+        updated = enable ? (impl.m_flags |= flags) : (impl.m_flags &= ~flags);
     }
     impl.m_redirector.setMirrorToOriginal(has_flags(updated, ConsoleFlags::eMirrorOriginalStreams));
-}
-
-void on_redirected_output(void * context_p, StreamKind stream, std::string_view chunk) noexcept
-{
-    static_cast<ConsoleImpl *>(context_p)->write(chunk, stream);
-}
-
-void on_parent_stdin_line(void * context_p, std::string_view line) noexcept
-{
-    (void)static_cast<ConsoleImpl *>(context_p)->submitLine(line);
+    impl.m_redirector.setForwardParentStdin(has_flags(updated, ConsoleFlags::eForwardOriginalStdin));
 }
 
 } // namespace
@@ -393,7 +414,7 @@ void on_parent_stdin_line(void * context_p, std::string_view line) noexcept
 StorageRequirements ConsoleImpl::storage_requirements(const ConsoleOptions & options) noexcept
 {
     return StorageRequirements::for_type<ConsoleImpl>() +
-        StyledLineBuffer::storage_requirements(options.getMaxLines(), options.getMaxRuns(), options.getTextBufferBytes()) +
+        StyledLineBuffer::storage_requirements(make_line_buffer_spec(options)) +
         LineEditor::storage_requirements(options.getMaxInputBytes(), options.getHistoryCapacity()) +
         StringRing::storage_requirements(options.getSubmittedQueueCapacity(), options.getMaxInputBytes()) +
         StorageRequirements::for_type<char>(options.getInputPrompt().size() + k_prompt_storage_slack);
@@ -402,18 +423,18 @@ StorageRequirements ConsoleImpl::storage_requirements(const ConsoleOptions & opt
 std::expected<ConsoleImpl *, std::error_code> ConsoleImpl::create(const ConsoleOptions & options) noexcept
 {
     if (not has_valid_options(options)) { return std::unexpected(make_error_code(errc::invalid_argument)); }
-    std::pmr::memory_resource * resource_p = std::addressof(options.getMemoryResource());
+    std::pmr::memory_resource & resource = options.getMemoryResource();
 
     ConsoleImpl * impl_p = nullptr;
     try {
-        std::pmr::polymorphic_allocator<ConsoleImpl> allocator {resource_p};
-        impl_p = allocator.new_object<ConsoleImpl>(resource_p, options);
+        std::pmr::polymorphic_allocator<ConsoleImpl> allocator {std::addressof(resource)};
+        impl_p = allocator.new_object<ConsoleImpl>(resource, options);
     } catch (const std::exception &) {
         return std::unexpected(make_error_code(errc::allocation_failed));
     }
 
-    const ConsoleFlags redirect_streams = options.getFlags() & ConsoleFlags::eRedirectAllStandardStreams;
-    if (redirect_streams == ConsoleFlags::eNone) { return impl_p; }
+    const StandardStreamFlags redirect_streams = options.getRedirectStreams();
+    if (redirect_streams == StandardStreamFlags::eNone) { return impl_p; }
     if (const auto ec = impl_p->attachStandardStreams(redirect_streams)) {
         ConsoleImpl::destroy(impl_p);
         return std::unexpected(ec);
@@ -428,14 +449,14 @@ void ConsoleImpl::destroy(ConsoleImpl * impl_p) noexcept
     allocator.delete_object(impl_p);
 }
 
-ConsoleImpl::ConsoleImpl(std::pmr::memory_resource * resource_p, const ConsoleOptions & options) :
+ConsoleImpl::ConsoleImpl(std::pmr::memory_resource & resource, const ConsoleOptions & options) :
     m_instance_id(g_next_console_id.fetch_add(1u, std::memory_order_relaxed)),
-    m_resource_p(resource_p),
-    m_buffer(resource_p, options.getMaxLines(), options.getMaxRuns(), options.getTextBufferBytes()),
-    m_editor(resource_p, options.getMaxInputBytes(), options.getHistoryCapacity()),
-    m_submitted(resource_p, options.getSubmittedQueueCapacity(), options.getMaxInputBytes()),
-    m_prompt(options.getInputPrompt(), resource_p),
-    m_flags(options.getFlags() & ~ConsoleFlags::eRedirectAllStandardStreams),
+    m_resource_p(std::addressof(resource)),
+    m_buffer(resource, make_line_buffer_spec(options)),
+    m_editor(resource, options.getMaxInputBytes(), options.getHistoryCapacity()),
+    m_submitted(resource, options.getSubmittedQueueCapacity(), options.getMaxInputBytes()),
+    m_prompt(options.getInputPrompt(), std::addressof(resource)),
+    m_flags(options.getFlags()),
     m_wake_targets {
         options.getWakeTarget<WakeTargetKind::eOutput>(),
         options.getWakeTarget<WakeTargetKind::eInput>(),
@@ -479,24 +500,22 @@ void ConsoleImpl::clear(ConsoleClearFlags targets) noexcept
     if (clear_output) { notify_wake_target<WakeTargetKind::eOutput>(*this); }
 }
 
-std::error_code ConsoleImpl::attachStandardStreams(ConsoleFlags streams) noexcept
+std::error_code ConsoleImpl::attachStandardStreams(StandardStreamFlags streams) noexcept
 {
-    const ConsoleFlags target_streams = streams & ConsoleFlags::eRedirectAllStandardStreams;
-    if (target_streams == ConsoleFlags::eNone) { return make_error_code(errc::invalid_argument); }
-    ConsoleFlags io_behavior_flags = ConsoleFlags::eNone;
+    if (streams == StandardStreamFlags::eNone) { return make_error_code(errc::invalid_argument); }
+    ConsoleFlags behavior_flags = ConsoleFlags::eNone;
     {
         std::shared_lock lock {m_mutex};
-        io_behavior_flags = m_flags & (ConsoleFlags::eMirrorOriginalStreams | ConsoleFlags::eForwardOriginalStdin);
+        behavior_flags = m_flags;
     }
-    const IoRedirectCallbacks callbacks {
-        .m_context_p = this,
-        .m_on_output = &on_redirected_output,
-        .m_on_parent_stdin = &on_parent_stdin_line,
+    IoRedirectCallbacks callbacks {
+        .m_on_output = [this](StreamKind stream, std::string_view chunk) noexcept { this->write(chunk, stream); },
+        .m_on_parent_stdin = [this](std::string_view line) noexcept { (void)this->submitLine(line); },
     };
-    const std::error_code ec = m_redirector.attach(target_streams | io_behavior_flags, callbacks);
+    const std::error_code ec = m_redirector.attach(streams, behavior_flags, std::move(callbacks));
     if (ec) { return ec; }
     std::scoped_lock lock {m_mutex};
-    m_flags = (m_flags & ~ConsoleFlags::eRedirectAllStandardStreams) | target_streams;
+    m_attached_streams = streams;
     return {};
 }
 
@@ -504,7 +523,13 @@ void ConsoleImpl::detachStandardStreams() noexcept
 {
     m_redirector.detach();
     std::scoped_lock lock {m_mutex};
-    m_flags &= ~ConsoleFlags::eRedirectAllStandardStreams;
+    m_attached_streams = StandardStreamFlags::eNone;
+}
+
+StandardStreamFlags ConsoleImpl::getAttachedStandardStreams() const noexcept
+{
+    std::shared_lock lock {m_mutex};
+    return m_attached_streams;
 }
 
 ConsoleFlags ConsoleImpl::getFlags() const noexcept
@@ -526,7 +551,7 @@ void ConsoleImpl::removeFlags(ConsoleFlags flags) noexcept
 StepReport ConsoleImpl::pump(std::size_t max_count) noexcept
 {
     std::uint64_t processed = 0;
-    while (max_count == 0u or processed < max_count) {
+    while (processed < max_count) {
         if (not m_redirector.pollOne()) { break; }
         ++processed;
     }
@@ -565,10 +590,14 @@ std::error_code ConsoleImpl::submitLine(std::string_view utf8_line) noexcept
     return finish_submit_line(*this, utf8_line);
 }
 
-bool ConsoleImpl::tryPopSubmittedLine(std::string & out) noexcept
+std::optional<std::string> ConsoleImpl::tryPopSubmittedLine()
 {
     std::scoped_lock lock {m_mutex};
-    return m_submitted.tryPop(out);
+    const auto item = m_submitted.front();
+    if (not item) { return std::nullopt; }
+    std::string out {*item};
+    m_submitted.popFront();
+    return out;
 }
 
 void ConsoleImpl::feedText(std::string_view utf8_text) noexcept
@@ -581,18 +610,10 @@ void ConsoleImpl::feedKey(EditKey key) noexcept
 {
     switch (key) {
         case EditKey::eEnter: { submit_editor_line(*this); } break;
-        case EditKey::eTab: {
-            completion_callback_t completer {};
-            {
-                std::scoped_lock lock {m_callback_mutex};
-                completer = m_completion_callback;
-            }
-            std::scoped_lock lock {m_mutex};
-            m_editor.feedKey(EditKey::eTab, completer);
-        } break;
+        case EditKey::eTab: { complete_editor_line(*this); } break;
         default: {
             std::scoped_lock lock {m_mutex};
-            m_editor.feedKey(key, {});
+            m_editor.feedKey(key);
         } break;
     }
 }
@@ -605,8 +626,10 @@ void ConsoleImpl::setInputText(std::string_view utf8_text) noexcept
 
 void ConsoleImpl::setWakeTarget(WakeTargetKind kind, AnyWakeableRef wake_target) noexcept
 {
+    const std::size_t index = std::to_underlying(kind);
+    assert(index < m_wake_targets.size());
     std::scoped_lock lock {m_callback_mutex};
-    m_wake_targets[std::to_underlying(kind)] = wake_target;
+    m_wake_targets[index] = wake_target;
 }
 
 void ConsoleImpl::setCompletionCallback(completion_callback_t callback) noexcept
@@ -630,12 +653,13 @@ ConsoleSnapshot ConsoleImpl::getSnapshot() const noexcept
         .m_line_count = m_buffer.getLineCount(),
         .m_history_count = m_editor.getHistoryCount(),
         .m_pending_submitted_line_count = m_submitted.size(),
+        .m_attached_streams = m_attached_streams,
         .m_flags = m_flags,
         .m_stop_requested = m_stop_requested.load(std::memory_order_acquire),
     };
 }
 
-std::string ConsoleImpl::copyLineText(std::size_t index) const
+std::optional<std::string> ConsoleImpl::copyLineText(std::size_t index) const
 {
     std::shared_lock lock {m_mutex};
     return m_buffer.copyLineText(index);

@@ -6,7 +6,6 @@
 #include "internal/StringRing.h"
 
 #include <cstddef>
-#include <functional>
 #include <memory_resource>
 #include <optional>
 #include <string>
@@ -27,21 +26,19 @@ struct LineEditorState
 class LineEditor
 {
 public:
-    using completion_callback_t = std::function<std::string(std::string_view)>;
+    [[nodiscard]] static StorageRequirements storage_requirements(std::size_t max_input_bytes, std::size_t history_capacity) noexcept;
 public:
-    static StorageRequirements storage_requirements(std::size_t max_input_bytes, std::size_t history_capacity) noexcept;
-public:
-    LineEditor(std::pmr::memory_resource * resource_p, std::size_t max_input_bytes, std::size_t history_capacity);
+    LineEditor(std::pmr::memory_resource & resource, std::size_t max_input_bytes, std::size_t history_capacity);
 public:
     void feedText(std::string_view utf8_text) noexcept;
     void setText(std::string_view utf8_text) noexcept;
     void clear() noexcept;
     void pushHistory(std::string_view line) noexcept;
-    void feedKey(EditKey key, const completion_callback_t & completer) noexcept;
+    void feedKey(EditKey key) noexcept;
 
-    std::string_view getInputView() const noexcept { return m_state.m_input; }
-    std::size_t getHistoryCount() const noexcept { return m_state.m_history.size(); }
-    InputState copyState() const;
+    [[nodiscard]] std::string_view getInputView() const noexcept { return m_state.m_input; }
+    [[nodiscard]] std::size_t getHistoryCount() const noexcept { return m_state.m_history.size(); }
+    [[nodiscard]] InputState copyState() const;
 private:
     LineEditorState m_state;
 };

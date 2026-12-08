@@ -7,9 +7,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
-#include <exception>
+#include <memory>
 #include <memory_resource>
-#include <string>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -77,10 +77,10 @@ public:
             StorageRequirements::for_type<StringRingSlot>(capacity);
     }
 public:
-    StringRing(std::pmr::memory_resource * resource_p, std::size_t capacity, std::size_t max_entry_bytes) :
+    StringRing(std::pmr::memory_resource & resource, std::size_t capacity, std::size_t max_entry_bytes) :
         m_state {
-            .m_storage = std::pmr::vector<char>(string_ring_details::compute_storage_bytes(capacity, max_entry_bytes), '\0', resource_p),
-            .m_slots = std::pmr::vector<StringRingSlot>(capacity, StringRingSlot {}, resource_p),
+            .m_storage = std::pmr::vector<char>(string_ring_details::compute_storage_bytes(capacity, max_entry_bytes), '\0', std::addressof(resource)),
+            .m_slots = std::pmr::vector<StringRingSlot>(capacity, StringRingSlot {}, std::addressof(resource)),
         }
     {}
 public:
@@ -88,55 +88,45 @@ public:
     {
         auto & [storage, slots, head, count, write_pos] = m_state;
         if (slots.empty() or storage.empty()) { return; }
-
         const std::size_t storage_capacity = storage.size();
         const std::string_view clipped = truncate_utf8(item, storage_capacity);
         const std::size_t length = clipped.size();
         if (write_pos + length > storage_capacity) { write_pos = 0u; }
-
         const std::size_t write_begin = write_pos;
         const std::size_t write_end = write_begin + length;
         string_ring_details::evict_for_write(m_state, write_begin, write_end);
-
         if (length > 0u) { std::memcpy(storage.data() + write_begin, clipped.data(), length); }
         const std::size_t slot_index = (head + count) % slots.size();
         slots[slot_index] = StringRingSlot {.m_offset = write_begin, .m_length = length};
         ++count;
         write_pos = write_end % storage_capacity;
     }
-
-    bool tryPop(std::string & out) noexcept
+    [[nodiscard]] std::optional<std::string_view> front() const noexcept
     {
-        auto & [storage, slots, head, count, write_pos] = m_state;
-        if (count == 0u) { return false; }
-        const StringRingSlot & slot = slots[head];
-        try {
-            out.assign(storage.data() + slot.m_offset, slot.m_length);
-        } catch (const std::exception &) {
-            return false;
-        }
-        head = (head + 1u) % slots.size();
-        --count;
-        return true;
+        return this->at(0u);
     }
-
-    std::string_view at(std::size_t index) const noexcept
+    [[nodiscard]] std::optional<std::string_view> back() const noexcept
     {
-        const auto & [storage, slots, head, count, write_pos] = m_state;
-        if (index >= count or slots.empty()) { return {}; }
-        const StringRingSlot & slot = slots[(head + index) % slots.size()];
-        return {storage.data() + slot.m_offset, slot.m_length};
-    }
-
-    std::string_view back() const noexcept
-    {
-        if (m_state.m_count == 0u) { return {}; }
+        if (m_state.m_count == 0u) { return std::nullopt; }
         return this->at(m_state.m_count - 1u);
     }
-
-    std::size_t size() const noexcept { return m_state.m_count; }
-    bool isEmpty() const noexcept { return m_state.m_count == 0u; }
-    std::size_t storageBytes() const noexcept { return m_state.m_storage.size(); }
+    void popFront() noexcept
+    {
+        auto & [storage, slots, head, count, write_pos] = m_state;
+        if (count == 0u) { return; }
+        head = (head + 1u) % slots.size();
+        --count;
+    }
+    [[nodiscard]] std::optional<std::string_view> at(std::size_t index) const noexcept
+    {
+        const auto & [storage, slots, head, count, write_pos] = m_state;
+        if (index >= count or slots.empty()) { return std::nullopt; }
+        const StringRingSlot & slot = slots[(head + index) % slots.size()];
+        return std::string_view {storage.data() + slot.m_offset, slot.m_length};
+    }
+    [[nodiscard]] std::size_t size() const noexcept { return m_state.m_count; }
+    [[nodiscard]] bool isEmpty() const noexcept { return m_state.m_count == 0u; }
+    [[nodiscard]] std::size_t getStorageBytes() const noexcept { return m_state.m_storage.size(); }
 private:
     StringRingState m_state;
 };

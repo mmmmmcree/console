@@ -26,22 +26,29 @@ struct PipeHandlePair
     HANDLE m_write = nullptr;
 };
 
-std::optional<PipeHandlePair> create_overlapped_pipe_pair() noexcept;
+[[nodiscard]] std::optional<PipeHandlePair> create_overlapped_pipe_pair() noexcept;
 
 class OverlappedPipeReader
 {
 public:
-    bool init(HANDLE read_handle) noexcept;
+    OverlappedPipeReader() noexcept = default;
+    ~OverlappedPipeReader() noexcept { this->cancelAndClose(); }
+    OverlappedPipeReader(const OverlappedPipeReader &) = delete;
+    OverlappedPipeReader & operator=(const OverlappedPipeReader &) = delete;
+    OverlappedPipeReader(OverlappedPipeReader &&) = delete;
+    OverlappedPipeReader & operator=(OverlappedPipeReader &&) = delete;
+public:
+    [[nodiscard]] bool init(HANDLE read_handle) noexcept;
     void arm() noexcept;
-    bool isReady() const noexcept;
-    bool waitPending(DWORD timeout_ms) const noexcept;
-    bool tryRead(std::string_view & out_chunk) noexcept;
+    [[nodiscard]] bool isReady() const noexcept;
+    [[nodiscard]] bool waitPending(DWORD timeout_ms) const noexcept;
+    [[nodiscard]] std::optional<std::string_view> tryRead() noexcept;
     void cancelAndClose() noexcept;
 
-    HANDLE getEvent() const noexcept { return m_event; }
-    bool isWaitable() const noexcept { return m_event != nullptr and m_state != OverlappedPipeState::eEof; }
+    [[nodiscard]] HANDLE getEvent() const noexcept { return m_event; }
+    [[nodiscard]] bool isWaitable() const noexcept { return m_event != nullptr and m_state != OverlappedPipeState::eEof; }
 private:
-    bool completePendingRead(std::string_view & out_chunk) noexcept;
+    [[nodiscard]] std::optional<std::string_view> completePendingRead() noexcept;
 private:
     HANDLE m_read_handle = nullptr;
     HANDLE m_event = nullptr;

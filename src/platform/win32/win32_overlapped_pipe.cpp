@@ -121,35 +121,34 @@ bool OverlappedPipeReader::waitPending(DWORD timeout_ms) const noexcept
     return WaitForSingleObject(m_event, timeout_ms) == WAIT_OBJECT_0;
 }
 
-bool OverlappedPipeReader::tryRead(std::string_view & out_chunk) noexcept
+std::optional<std::string_view> OverlappedPipeReader::tryRead() noexcept
 {
-    if (not m_read_handle) { return false; }
+    if (not m_read_handle) { return std::nullopt; }
     if (m_state == OverlappedPipeState::eIdle) { this->arm(); }
     switch (m_state) {
         case OverlappedPipeState::eImmediate: {
-            out_chunk = {m_buffer.data(), m_immediate_bytes};
+            const std::string_view chunk {m_buffer.data(), m_immediate_bytes};
             m_immediate_bytes = 0;
             m_state = OverlappedPipeState::eIdle;
-            return true;
+            return chunk;
         }
-        case OverlappedPipeState::ePending: { return this->completePendingRead(out_chunk); }
+        case OverlappedPipeState::ePending: { return this->completePendingRead(); }
         case OverlappedPipeState::eIdle:
-        case OverlappedPipeState::eEof: { return false; }
+        case OverlappedPipeState::eEof: { return std::nullopt; }
     }
-    return false;
+    return std::nullopt;
 }
 
-bool OverlappedPipeReader::completePendingRead(std::string_view & out_chunk) noexcept
+std::optional<std::string_view> OverlappedPipeReader::completePendingRead() noexcept
 {
     DWORD bytes_read = 0;
     if (not GetOverlappedResult(m_read_handle, &m_overlapped, &bytes_read, FALSE)) {
         if (GetLastError() != ERROR_IO_INCOMPLETE) { m_state = OverlappedPipeState::eEof; }
-        return false;
+        return std::nullopt;
     }
-    if (bytes_read == 0u) { m_state = OverlappedPipeState::eEof; return false; }
+    if (bytes_read == 0u) { m_state = OverlappedPipeState::eEof; return std::nullopt; }
     m_state = OverlappedPipeState::eIdle;
-    out_chunk = {m_buffer.data(), bytes_read};
-    return true;
+    return std::string_view {m_buffer.data(), bytes_read};
 }
 
 void OverlappedPipeReader::cancelAndClose() noexcept
