@@ -3,7 +3,6 @@
 #include <console/config/macros.h>
 #include <console/declarations/structs.h>
 #include <console/export.h>
-#include <console/options.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -16,6 +15,7 @@
 LCF_CONSOLE_EXPORT
 namespace lcf::console {
 
+class ConsoleOptions;
 class Console;
 namespace details { struct ConsoleImpl; }
 

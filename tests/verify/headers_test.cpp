@@ -1,5 +1,11 @@
 #include "library_under_test.h"
 
+#if !LCF_TEST_USE_MODULES
+    #include <console/error.h>
+    #include <console/utils/color.h>
+    #include <console/utils/storage.h>
+#endif
+
 #include <gtest/gtest.h>
 
 #include <atomic>

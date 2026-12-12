@@ -1,6 +1,7 @@
 #pragma once
 
 #include <console/config/macros.h>
+#include <console/declarations/enums.h>
 #include <console/declarations/structs.h>
 
 #include <array>

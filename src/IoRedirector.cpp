@@ -3,6 +3,10 @@
 #include "platform/io_redirect_common.h"
 
 #include <console/error.h>
+#include <console/utils/enum_flags.h>
+
+#include <mutex>
+#include <utility>
 
 namespace lcf::console::details {
 

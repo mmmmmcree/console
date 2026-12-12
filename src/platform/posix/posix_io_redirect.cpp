@@ -20,7 +20,6 @@
 #include <mutex>
 #include <ranges>
 #include <span>
-#include <utility>
 
 namespace lcf::console::details {
 

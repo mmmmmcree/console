@@ -1,5 +1,6 @@
 #include "console_widget.h"
 
+#include <console/utils/color.h>
 #include <imgui.h>
 
 #include <algorithm>

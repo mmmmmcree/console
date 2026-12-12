@@ -1,7 +1,6 @@
 #pragma once
 
 #include <console/declarations/enums.h>
-#include <console/utils/enum_flags.h>
 
 #include <algorithm>
 #include <array>
@@ -14,7 +13,6 @@
 #include <functional>
 #include <iostream>
 #include <string_view>
-#include <utility>
 
 namespace lcf::console::details {
 

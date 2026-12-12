@@ -3,8 +3,13 @@
 #include "NativeIoRedirect.h"
 #include "platform/io_redirect_common.h"
 
+#include <console/declarations/enums.h>
+
+#include <chrono>
+#include <cstddef>
 #include <expected>
 #include <mutex>
+#include <string_view>
 #include <system_error>
 
 namespace lcf::console::details {

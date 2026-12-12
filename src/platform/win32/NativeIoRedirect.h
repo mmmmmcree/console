@@ -3,6 +3,12 @@
 #include "platform/io_redirect_common.h"
 #include "platform/win32/win32_overlapped_pipe.h"
 
+#include <console/declarations/enums.h>
+#include <console/utils/enum_flags.h>
+
+#include <array>
+#include <utility>
+
 namespace lcf::console::details {
 
 struct SavedConsoleOutput

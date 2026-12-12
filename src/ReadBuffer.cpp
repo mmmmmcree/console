@@ -1,6 +1,11 @@
 #include <console/ReadBuffer.h>
 
 #include <console/Console.h>
+#include <console/options.h>
+#include <console/utils/storage.h>
+
+#include <memory>
+#include <utility>
 
 namespace lcf::console {
 

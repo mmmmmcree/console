@@ -2,6 +2,7 @@
 
 #include <console/config/macros.h>
 #include <console/declarations/enums.h>
+#include <console/utils/enum_flags.h>
 
 #include <algorithm>
 #include <cstddef>

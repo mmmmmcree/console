@@ -1,17 +1,12 @@
 #pragma once
 
-#include <console/config/defaults.h>
 #include <console/config/macros.h>
 #include <console/declarations/enums.h>
 #include <console/declarations/structs.h>
-#include <console/error.h>
 #include <console/export.h>
 #include <console/options.h>
 #include <console/ReadBuffer.h>
 #include <console/utils/AnyWakeableRef.h>
-#include <console/utils/color.h>
-#include <console/utils/enum_flags.h>
-#include <console/utils/storage.h>
 
 #include <chrono>
 #include <cstddef>

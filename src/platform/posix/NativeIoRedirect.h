@@ -2,7 +2,13 @@
 
 #include "platform/io_redirect_common.h"
 
+#include <console/declarations/enums.h>
+#include <console/utils/enum_flags.h>
+
 #include <poll.h>
+
+#include <array>
+#include <cstddef>
 #include <span>
 
 namespace lcf::console::details {

@@ -3,7 +3,7 @@
 #include <console/error.h>
 
 #include <atomic>
-#include <cstdio>
+#include <cwchar>
 #include <utility>
 
 namespace lcf::console::details {

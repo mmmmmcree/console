@@ -4,7 +4,6 @@
 
 #include <console/error.h>
 
-#include <windows.h>
 #include <fcntl.h>
 #include <io.h>
 
@@ -17,7 +16,6 @@
 #include <mutex>
 #include <ranges>
 #include <span>
-#include <utility>
 
 namespace lcf::console::details {
 

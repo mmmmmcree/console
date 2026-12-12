@@ -1,6 +1,9 @@
 #pragma once
 
 #include "platform/IoRedirectBackend.h"
+#include "platform/io_redirect_common.h"
+
+#include <console/declarations/enums.h>
 
 #include <atomic>
 #include <chrono>
@@ -8,7 +11,6 @@
 #include <mutex>
 #include <string_view>
 #include <system_error>
-#include <utility>
 
 namespace lcf::console::details {
 

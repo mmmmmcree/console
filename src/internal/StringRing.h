@@ -1,9 +1,11 @@
 #pragma once
 
+#include <console/declarations/structs.h>
 #include <console/utils/storage.h>
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <memory_resource>
 #include <optional>

@@ -1,6 +1,9 @@
 module;
 
 #include <console/Console.h>
+#include <console/error.h>
+#include <console/utils/color.h>
+#include <console/utils/storage.h>
 
 export module lcf.console;
 

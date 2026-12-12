@@ -1,4 +1,8 @@
 #include <console/Console.h>
+#include <console/error.h>
+#include <console/utils/color.h>
+#include <console/utils/enum_flags.h>
+#include <console/utils/storage.h>
 
 #include "internal/AnsiStreamParser.h"
 #include "internal/IoRedirector.h"
@@ -19,7 +23,6 @@
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
-#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
