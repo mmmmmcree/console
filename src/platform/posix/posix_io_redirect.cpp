@@ -6,7 +6,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
-#if defined(__linux__)
+#if defined(LCF_CONSOLE_HAS_EVENTFD)
     #include <sys/eventfd.h>
 #endif
 
@@ -28,7 +28,13 @@ namespace {
 constexpr std::array<int, k_output_channel_count> k_output_fds {STDOUT_FILENO, STDERR_FILENO};
 constexpr std::size_t k_pipe_read_buffer_bytes = 4096u;
 constexpr std::size_t k_original_stdin_buffer_bytes = 256u;
+#if defined(LCF_CONSOLE_HAS_EVENTFD)
+constexpr std::uint64_t k_wake_signal = 1u;
+constexpr std::size_t k_wake_drain_buffer_bytes = sizeof(k_wake_signal);
+#else
+constexpr char k_wake_signal = 1;
 constexpr std::size_t k_wake_drain_buffer_bytes = 64u;
+#endif
 
 void close_fd(int & fd) noexcept;
 void set_cloexec(int fd) noexcept;
@@ -49,30 +55,23 @@ void PosixOutputChannel::close() noexcept
 void PosixWakePipe::signal() const noexcept
 {
     if (m_write_fd < 0) { return; }
-#if defined(__linux__)
-    const std::uint64_t one = 1u;
-    (void)::write(m_write_fd, &one, sizeof(one));
-#else
-    const char wake_byte = 1;
-    (void)::write(m_write_fd, &wake_byte, 1u);
-#endif
+    // EAGAIN means a wake is already pending.
+    while (::write(m_write_fd, &k_wake_signal, sizeof(k_wake_signal)) < 0 and errno == EINTR) {}
 }
 
 void PosixWakePipe::drain() const noexcept
 {
     if (m_read_fd < 0) { return; }
-#if defined(__linux__)
-    std::uint64_t counter = 0;
-    while (::read(m_read_fd, &counter, sizeof(counter)) > 0) {}
-#else
     std::array<char, k_wake_drain_buffer_bytes> drain_buffer {};
-    while (::read(m_read_fd, drain_buffer.data(), drain_buffer.size()) > 0) {}
-#endif
+    while (true) {
+        const ssize_t count = ::read(m_read_fd, drain_buffer.data(), drain_buffer.size());
+        if (count == 0 or (count < 0 and errno != EINTR)) { break; }
+    }
 }
 
 void PosixWakePipe::init() noexcept
 {
-#if defined(__linux__)
+#if defined(LCF_CONSOLE_HAS_EVENTFD)
     m_read_fd = ::eventfd(0u, EFD_NONBLOCK | EFD_CLOEXEC);
     m_write_fd = m_read_fd;
 #else

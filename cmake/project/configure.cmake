@@ -9,6 +9,14 @@ if(WIN32)
     )
 elseif(UNIX)
     set(_platform_dir "${lib_root}/src/platform/posix")
+    include(CheckCXXSourceCompiles)
+    check_cxx_source_compiles([[
+        #include <sys/eventfd.h>
+        int main() { return ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC); }
+    ]] LCF_CONSOLE_HAS_EVENTFD)
+    if(LCF_CONSOLE_HAS_EVENTFD)
+        target_compile_definitions(${lib_target} PRIVATE LCF_CONSOLE_HAS_EVENTFD)
+    endif()
     find_package(Threads REQUIRED)
     target_link_libraries(${lib_target} PRIVATE Threads::Threads)
 else()
