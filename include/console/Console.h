@@ -50,7 +50,7 @@ public:
     LCF_CONSOLE_API void write(std::string_view utf8_ansi, StreamKind stream_kind = StreamKind::eStdout) noexcept;
     LCF_CONSOLE_API void writeLine(std::string_view utf8_ansi, StreamKind stream_kind = StreamKind::eStdout) noexcept;
     LCF_CONSOLE_API void clear(ConsoleClearFlags clear_flags = ConsoleClearFlags::eOutput) noexcept;
-    [[nodiscard]] LCF_CONSOLE_API std::error_code attachStandardStreams(StandardStreamFlags streams = StandardStreamFlags::eAll) noexcept;
+    [[nodiscard]] LCF_CONSOLE_API std::error_code attachStandardStreams(StandardStreamFlags standard_stream_flags = StandardStreamFlags::eAll) noexcept;
     LCF_CONSOLE_API void detachStandardStreams() noexcept;
     [[nodiscard]] LCF_CONSOLE_API StandardStreamFlags getAttachedStandardStreams() const noexcept;
     [[nodiscard]] LCF_CONSOLE_API bool hasAttachedStandardStreams() const noexcept;
@@ -100,7 +100,7 @@ requires std::same_as<Target, Console> or std::same_as<Target, ReadBuffer>
 {
     if constexpr (std::same_as<Target, Console>) { return get_storage_requirements(options); }
     else {
-        return storage_requirements_for<char>(options.getTextBufferBytes()) +
+        return details::container_overhead(3u) + storage_requirements_for<char>(options.getTextBufferBytes()) +
             storage_requirements_for<StyledRun>(options.getMaxRuns()) +
             storage_requirements_for<StyledLine>(options.getMaxLines());
     }

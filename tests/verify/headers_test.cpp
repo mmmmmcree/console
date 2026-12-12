@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <format>
 #include <iostream>
+#include <limits>
 #include <memory_resource>
 #include <optional>
 #include <ranges>
@@ -132,14 +133,87 @@ TEST(Error, CustomErrorCategoryAndCodes)
     EXPECT_EQ(con::make_console(con::ConsoleOptions {}.setTextBufferBytes(0)).error(), con::errc::invalid_argument);
 }
 
+TEST(Memory, RejectsUnrepresentableSizes)
+{
+    constexpr auto huge = std::numeric_limits<std::size_t>::max();
+    for (const auto & options : {con::ConsoleOptions {}.setMaxRuns(huge), con::ConsoleOptions {}.setTextBufferBytes(huge),
+                                con::ConsoleOptions {}.setMaxInputBytes(huge), con::ConsoleOptions {}.setHistoryCapacity(huge)}) {
+        const auto result = con::make_console(options);
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error(), con::errc::invalid_argument);
+    }
+}
+
+TEST(ReadBuffer, GrowingStoragePreservesViews)
+{
+    auto console = con::make_console();
+    ASSERT_TRUE(console);
+    console->writeLine("one\x1b[31mtwo");
+    console->writeLine("");
+    auto snapshot = console->readLines();
+    snapshot.reserve(con::ConsoleOptions {});
+    EXPECT_FALSE(snapshot.sync(*console));
+    ASSERT_EQ(snapshot.front().getRuns().size(), 2u);
+    EXPECT_EQ(snapshot.front().getRuns()[1].getText(), "two");
+    EXPECT_TRUE(snapshot.back().getRuns().empty());
+}
+
+TEST(LineEditor, EmptyEntryCannotHideOverwrittenText)
+{
+    auto console = con::make_console(con::ConsoleOptions {}.setMaxInputBytes(256).setSubmittedQueueCapacity(4));
+    ASSERT_TRUE(console);
+    const std::string latest(100, 'b');
+    EXPECT_FALSE(console->submitLine(""));
+    EXPECT_FALSE(console->submitLine(std::string(200, 'a')));
+    EXPECT_FALSE(console->submitLine(latest));
+    EXPECT_EQ(console->tryPopSubmittedLine(), latest);
+    EXPECT_FALSE(console->tryPopSubmittedLine());
+}
+
+TEST(LineEditor, ThrowingCallbackCopiesDoNotTerminate)
+{
+    struct Callback {
+        Callback() = default;
+        Callback(Callback &&) = default;
+        Callback(const Callback &) { throw 1; }
+        std::optional<std::string> operator()(std::string_view) const { return std::nullopt; }
+    };
+    auto console = con::make_console();
+    ASSERT_TRUE(console);
+    console->setCompletionCallback(Callback {});
+    console->setLineCallback(Callback {});
+    console->setInputText("input");
+    console->feedKey(con::EditKey::eTab);
+    console->feedKey(con::EditKey::eEnter);
+    EXPECT_EQ(console->tryPopSubmittedLine(), "input");
+}
+
+TEST(LineEditor, ReentrantSubmissionPreservesLongInput)
+{
+    auto console = con::make_console(con::ConsoleOptions {}.setMaxInputBytes(1024));
+    ASSERT_TRUE(console);
+    const std::string outer(900, 'x');
+    const std::string inner(800, 'y');
+    console->setLineCallback([&](std::string_view line) {
+        if (line == inner) { return; }
+        console->setInputText(inner);
+        console->feedKey(con::EditKey::eEnter);
+        EXPECT_EQ(line, outer);
+    });
+    console->setInputText(outer);
+    console->feedKey(con::EditKey::eEnter);
+    EXPECT_EQ(console->tryPopSubmittedLine(), outer);
+    EXPECT_EQ(console->tryPopSubmittedLine(), inner);
+}
+
 TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
 {
     con::ConsoleOptions console_options;
-    console_options.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(8192).setHistoryCapacity(16).setMaxInputBytes(256).setSubmittedQueueCapacity(16)
+    console_options.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(8192).setHistoryCapacity(16).setMaxInputBytes(1024).setSubmittedQueueCapacity(16)
         .addFlags(con::ConsoleFlags::eEchoSubmittedInput);
 
     const auto req = con::get_storage_requirements(console_options) + con::get_storage_requirements<con::ReadBuffer>(console_options);
-    std::vector<std::byte> storage(req.getSizeBytes() + req.getAlignment() + 2048u);
+    std::vector<std::byte> storage(req.getSizeBytes());
     std::pmr::monotonic_buffer_resource mono {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     CountingResource counting {&mono};
     console_options.setMemoryResource(counting);
@@ -176,6 +250,12 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
     EXPECT_GT(visited, 0u);
     EXPECT_EQ(reversed_count, console.getSnapshot().getLineCount());
     EXPECT_EQ(console.copyInputState().getText(), "hello worl");
+    const std::string long_input(1024, 'x');
+    console.setInputText(long_input);
+    console.setCompletionCallback([](std::string_view) { return std::nullopt; });
+    console.feedKey(con::EditKey::eTab);
+    console.feedKey(con::EditKey::eEnter);
+    EXPECT_EQ(console.tryPopSubmittedLine(), long_input);
     EXPECT_EQ(counting.getAllocCount(), 0u);
 }
 

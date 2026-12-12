@@ -96,7 +96,9 @@ struct StorageRequirements
         if (right.m_size_bytes == 0u) { return *this; }
         const std::size_t alignment = std::max<std::size_t>(right.m_alignment, 1u);
         const std::size_t padding = (alignment - m_size_bytes % alignment) % alignment;
-        m_size_bytes += padding + right.m_size_bytes;
+        const std::size_t available = SIZE_MAX - m_size_bytes;
+        if (padding > available or right.m_size_bytes > available - padding) { m_size_bytes = SIZE_MAX; }
+        else { m_size_bytes += padding + right.m_size_bytes; }
         m_alignment = std::max(m_alignment, alignment);
         return *this;
     }

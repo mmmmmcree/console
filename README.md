@@ -11,6 +11,11 @@ Zero-third-party-dependency C++23 headless console core library (`LCFConsole::co
 - **UTF-8 line editor**: Codepoint-safe cursor editing, history ring with draft preservation, and completion callback hook.
 - **Renderer-agnostic read-only snapshots**: Exposes a lock-free caller-owned contiguous range buffer (`ReadBuffer` via `sync(console)` or `console.readLines()`), `ConsoleSnapshot`, owned `InputState` (`copyInputState()`), and wakeable notifications (`AnyWakeableRef`) so any renderer (Dear ImGui, custom GPU text renderer, or CLI/remote host) can present the same console in-window or in a detached OS window without ever holding internal locks.
 
+## Resource and threading contracts
+
+- Use `get_storage_requirements<Console>(options)` and `get_storage_requirements<ReadBuffer>(options)` with the same options as construction and reservation. The budget covers one editor snapshot. Overlapping or reentrant long inputs may need extra PMR storage. Owned string results and user callbacks (including `std::function` copies) can allocate independently.
+- Standard streams are process-wide. Use one owner and serialize attach, detach, drain, wait and destruction. Pipe writes can block until a reader makes progress. Keep non-owning wake targets alive until all in-flight notifications finish.
+
 ## Build & Sandbox
 
 ```bash

@@ -23,8 +23,23 @@ ReadBuffer & ReadBuffer::operator=(ReadBuffer && other) noexcept
 
 void ReadBuffer::reserve(const ConsoleOptions & options)
 {
-    m_text.reserve(options.getTextBufferBytes());
-    m_runs.reserve(options.getMaxRuns());
+    // Rebind each layer before the next allocation can throw.
+    if (options.getTextBufferBytes() > m_text.capacity()) {
+        m_text.reserve(options.getTextBufferBytes());
+        std::size_t offset = 0;
+        for (StyledRun & run : m_runs) {
+            run.m_text = {m_text.data() + offset, run.m_text.size()};
+            offset += run.m_text.size();
+        }
+    }
+    if (options.getMaxRuns() > m_runs.capacity()) {
+        m_runs.reserve(options.getMaxRuns());
+        std::size_t offset = 0;
+        for (StyledLine & line : m_lines) {
+            line.m_runs = {m_runs.data() + offset, line.m_runs.size()};
+            offset += line.m_runs.size();
+        }
+    }
     m_lines.reserve(options.getMaxLines());
 }
 

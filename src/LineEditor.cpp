@@ -14,7 +14,7 @@ constexpr std::size_t k_string_storage_slack = alignof(std::max_align_t);
 StorageRequirements LineEditor::getStorageRequirements(std::size_t max_input_bytes, std::size_t history_capacity) noexcept
 {
     const StorageRequirements string_storage {max_input_bytes + k_string_storage_slack, alignof(std::max_align_t)};
-    return string_storage + string_storage + StringRing::getStorageRequirements(history_capacity, max_input_bytes);
+    return container_overhead(2u) + StringRing::getStorageRequirements(history_capacity, max_input_bytes) + string_storage + string_storage;
 }
 
 LineEditor::LineEditor(std::pmr::memory_resource & resource, std::size_t max_input_bytes, std::size_t history_capacity) :

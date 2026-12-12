@@ -1,6 +1,7 @@
 #pragma once
 
-#include "internal/IoRedirector.h"
+#include <console/declarations/enums.h>
+#include <console/utils/enum_flags.h>
 
 #include <algorithm>
 #include <array>
@@ -10,10 +11,24 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <iostream>
 #include <string_view>
+#include <utility>
 
 namespace lcf::console::details {
+
+struct IoRedirectCallbacks
+{
+    void emitOutput(StreamKind stream_kind, std::string_view chunk) const noexcept
+    { if (m_on_output) { m_on_output(stream_kind, chunk); } }
+
+    void emitOriginalStdin(std::string_view line) const noexcept
+    { if (m_on_original_stdin) { m_on_original_stdin(line); } }
+
+    std::move_only_function<void(StreamKind, std::string_view) const noexcept> m_on_output {};
+    std::move_only_function<void(std::string_view) const noexcept> m_on_original_stdin {};
+};
 
 inline constexpr std::size_t k_output_channel_count = 2u;
 inline constexpr std::size_t k_stdout_channel_index = 0u;
@@ -58,8 +73,8 @@ struct PendingLineBuffer
 
 inline void flush_standard_output_streams() noexcept
 {
-    std::cout.flush();
-    std::cerr.flush();
+    try { std::cout.flush(); } catch (...) {}
+    try { std::cerr.flush(); } catch (...) {}
     std::fflush(stdout);
     std::fflush(stderr);
 }
@@ -73,12 +88,12 @@ inline void disable_standard_output_buffering(std::size_t channel_index) noexcep
 
 template <std::integral TimeoutRep>
 [[nodiscard]] TimeoutRep compute_wait_timeout_ms(
-    IoRedirector::clock_t::time_point deadline,
+    std::chrono::steady_clock::time_point deadline,
     TimeoutRep infinite_value,
     std::int64_t max_finite_ms) noexcept
 {
-    if (deadline == IoRedirector::clock_t::time_point::max()) { return infinite_value; }
-    const auto now = IoRedirector::clock_t::now();
+    if (deadline == std::chrono::steady_clock::time_point::max()) { return infinite_value; }
+    const auto now = std::chrono::steady_clock::now();
     if (deadline <= now) { return static_cast<TimeoutRep>(0); }
     const std::int64_t remaining_ms = std::chrono::ceil<std::chrono::milliseconds>(deadline - now).count();
     return static_cast<TimeoutRep>(std::min(remaining_ms, max_finite_ms));

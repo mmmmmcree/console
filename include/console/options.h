@@ -36,7 +36,7 @@ public:
     constexpr Self & setMaxInputBytes(std::size_t bytes) noexcept { m_max_input_bytes = bytes; return *this; }
     constexpr Self & setSubmittedQueueCapacity(std::size_t capacity) noexcept { m_submitted_queue_capacity = capacity; return *this; }
     constexpr Self & setInputPrompt(std::string_view prompt) { m_input_prompt.assign(prompt); return *this; }
-    constexpr Self & addRedirectStreams(StandardStreamFlags streams) noexcept { m_redirect_streams |= streams; return *this; }
+    constexpr Self & addRedirectStreams(StandardStreamFlags standard_stream_flags) noexcept { m_redirect_stream_flags |= standard_stream_flags; return *this; }
     constexpr Self & addFlags(ConsoleFlags flags) noexcept { m_flags |= flags; return *this; }
     constexpr Self & setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept
     {
@@ -60,7 +60,7 @@ public:
     [[nodiscard]] constexpr std::size_t getMaxInputBytes() const noexcept { return m_max_input_bytes; }
     [[nodiscard]] constexpr std::size_t getSubmittedQueueCapacity() const noexcept { return m_submitted_queue_capacity; }
     [[nodiscard]] constexpr std::string_view getInputPrompt() const noexcept { return m_input_prompt; }
-    [[nodiscard]] constexpr StandardStreamFlags getRedirectStreams() const noexcept { return m_redirect_streams; }
+    [[nodiscard]] constexpr StandardStreamFlags getRedirectStreams() const noexcept { return m_redirect_stream_flags; }
     [[nodiscard]] constexpr ConsoleFlags getFlags() const noexcept { return m_flags; }
     template <WakeTargetKind wake_target_kind>
     [[nodiscard]] constexpr AnyWakeableRef getWakeTarget() const noexcept { return std::get<std::to_underlying(wake_target_kind)>(m_wake_targets); }
@@ -80,7 +80,7 @@ private:
     std::size_t m_max_input_bytes = config::k_default_max_input_bytes;
     std::size_t m_submitted_queue_capacity = config::k_default_submitted_queue_capacity;
     std::string m_input_prompt {config::k_default_input_prompt};
-    StandardStreamFlags m_redirect_streams = config::k_default_redirect_streams;
+    StandardStreamFlags m_redirect_stream_flags = config::k_default_redirect_streams;
     ConsoleFlags m_flags = config::k_default_console_flags;
     std::array<AnyWakeableRef, k_wake_target_count> m_wake_targets {};
     std::pmr::memory_resource * m_memory_resource_p = nullptr;

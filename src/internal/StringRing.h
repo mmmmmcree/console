@@ -22,12 +22,12 @@ class StringRing
     {
         std::size_t m_offset = 0;
         std::size_t m_length = 0;
+        std::size_t m_reserved = 0;
     };
 public:
     [[nodiscard]] static StorageRequirements getStorageRequirements(std::size_t capacity, std::size_t max_entry_bytes) noexcept
     {
-        if (capacity == 0u) { return {}; }
-        return storage_requirements_for<char>(computeStorageBytes(capacity, max_entry_bytes)) +
+        return container_overhead(2u) + storage_requirements_for<char>(computeStorageBytes(capacity, max_entry_bytes)) +
             storage_requirements_for<Slot>(capacity);
     }
 public:
@@ -46,6 +46,7 @@ public:
     void popFront() noexcept
     {
         if (m_count == 0u) { return; }
+        m_used -= m_slots[m_head].m_reserved;
         m_head = (m_head + 1u) % m_slots.size();
         --m_count;
     }
@@ -64,17 +65,8 @@ private:
         if (capacity == 0u) { return 0u; }
         const std::size_t per_entry = std::clamp<std::size_t>(
             max_entry_bytes / k_entry_avg_divisor, k_min_entry_avg_bytes, k_max_entry_avg_bytes);
-        return std::max<std::size_t>(max_entry_bytes, capacity * per_entry);
-    }
-    [[nodiscard]] static constexpr bool isSlotOverlapping(const Slot & slot, std::size_t begin, std::size_t end) noexcept
-    {
-        return (begin < end) and (slot.m_offset < end) and (slot.m_offset + slot.m_length > begin);
-    }
-    [[nodiscard]] bool shouldEvictOldest(std::size_t write_begin, std::size_t write_end) const noexcept
-    {
-        if (m_count == 0u) { return false; }
-        if (m_count >= m_slots.size()) { return true; }
-        return isSlotOverlapping(m_slots[m_head], write_begin, write_end);
+        if (capacity > SIZE_MAX / per_entry) { return SIZE_MAX; }
+        return std::max(max_entry_bytes, capacity * per_entry);
     }
 private:
     std::pmr::vector<char> m_storage;
@@ -82,6 +74,7 @@ private:
     std::size_t m_head = 0;
     std::size_t m_count = 0;
     std::size_t m_write_pos = 0;
+    std::size_t m_used = 0;
 };
 
 } // namespace lcf::console::details

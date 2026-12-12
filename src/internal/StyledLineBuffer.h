@@ -58,7 +58,7 @@ class StyledLineBuffer
 public:
     [[nodiscard]] static StorageRequirements getStorageRequirements(StyledLineBufferSpec spec) noexcept
     {
-        return storage_requirements_for<char>(spec.m_text_bytes) +
+        return container_overhead(3u) + storage_requirements_for<char>(spec.m_text_bytes) +
             storage_requirements_for<RunSlot>(spec.m_max_runs) +
             storage_requirements_for<LineSlot>(spec.m_max_lines);
     }
