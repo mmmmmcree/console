@@ -58,9 +58,9 @@ class StyledLineBuffer
 public:
     [[nodiscard]] static StorageRequirements getStorageRequirements(StyledLineBufferSpec spec) noexcept
     {
-        return container_overhead(3u) + storage_requirements_for<char>(spec.m_text_bytes) +
-            storage_requirements_for<RunSlot>(spec.m_max_runs) +
-            storage_requirements_for<LineSlot>(spec.m_max_lines);
+        return container_overhead(3u) + storage_requirements_of<char>(spec.m_text_bytes) +
+            storage_requirements_of<RunSlot>(spec.m_max_runs) +
+            storage_requirements_of<LineSlot>(spec.m_max_lines);
     }
 public:
     StyledLineBuffer(std::pmr::memory_resource & resource, StyledLineBufferSpec spec) :

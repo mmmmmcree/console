@@ -6,8 +6,6 @@ export module lcf.console;
 
 export namespace lcf::console {
 
-using lcf::console::version;
-
 namespace config {
 using lcf::console::config::k_default_max_lines;
 using lcf::console::config::k_default_text_buffer_bytes;
@@ -53,19 +51,20 @@ using lcf::console::Color;
 using lcf::console::make_indexed_color;
 using lcf::console::make_rgb_color;
 using lcf::console::xterm_color_to_rgb;
+using lcf::console::to_rgb;
+using lcf::console::resolve_rgb;
 using lcf::console::TextStyle;
 using lcf::console::StyledRun;
 using lcf::console::StyledLine;
 using lcf::console::InputState;
 using lcf::console::ConsoleSnapshot;
 using lcf::console::StorageRequirements;
-using lcf::console::storage_requirements_for;
+using lcf::console::storage_requirements_of;
 using lcf::console::operator+;
 
 using lcf::console::ConsoleOptions;
 using lcf::console::ReadBuffer;
 using lcf::console::Console;
 using lcf::console::make_console;
-using lcf::console::get_storage_requirements;
 
 } // namespace lcf::console

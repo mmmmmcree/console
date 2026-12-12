@@ -159,10 +159,6 @@ private:
 
 namespace lcf::console {
 
-namespace {
-constexpr int k_library_version = 1;
-} // namespace
-
 void Console::ImplDeleter::operator()(details::ConsoleImpl * impl_p) const noexcept
 {
     std::pmr::polymorphic_allocator<details::ConsoleImpl> allocator {std::addressof(impl_p->getMemoryResource())};
@@ -237,18 +233,17 @@ std::expected<Console, std::error_code> make_console(const ConsoleOptions & opti
     return console;
 }
 
-StorageRequirements get_storage_requirements(const ConsoleOptions & options) noexcept
+template <>
+StorageRequirements storage_requirements_of<Console>(const ConsoleOptions & options) noexcept
 {
     if (not details::has_valid_options(options)) { return {}; }
-    return storage_requirements_for<details::ConsoleImpl>() +
+    return storage_requirements_of<details::ConsoleImpl>() +
         details::StyledLineBuffer::getStorageRequirements(details::make_line_buffer_spec(options)) +
         details::LineEditor::getStorageRequirements(options.getMaxInputBytes(), options.getHistoryCapacity()) +
         details::StringRing::getStorageRequirements(options.getSubmittedQueueCapacity(), options.getMaxInputBytes()) +
-        details::container_overhead(2u) + storage_requirements_for<char>(options.getInputPrompt().size() + details::k_prompt_storage_slack) +
-        storage_requirements_for<char>(details::snapshot_capacity(options));
+        details::container_overhead(2u) + storage_requirements_of<char>(options.getInputPrompt().size() + details::k_prompt_storage_slack) +
+        storage_requirements_of<char>(details::snapshot_capacity(options));
 }
-
-int version() noexcept { return k_library_version; }
 
 } // namespace lcf::console
 

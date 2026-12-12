@@ -13,7 +13,7 @@ Zero-third-party-dependency C++23 headless console core library (`LCFConsole::co
 
 ## Resource and threading contracts
 
-- Use `get_storage_requirements<Console>(options)` and `get_storage_requirements<ReadBuffer>(options)` with the same options as construction and reservation. The budget covers one editor snapshot. Overlapping or reentrant long inputs may need extra PMR storage. Owned string results and user callbacks (including `std::function` copies) can allocate independently.
+- Use `storage_requirements_of<Console>(options)` and `storage_requirements_of<ReadBuffer>(options)` with the same options as construction and reservation. The budget covers one editor snapshot. Overlapping or reentrant long inputs may need extra PMR storage. Owned string results and user callbacks (including `std::function` copies) can allocate independently.
 - Standard streams are process-wide. Use one owner and serialize attach, detach, drain, wait and destruction. Pipe writes can block until a reader makes progress. Keep non-owning wake targets alive until all in-flight notifications finish.
 
 ## Build & Sandbox

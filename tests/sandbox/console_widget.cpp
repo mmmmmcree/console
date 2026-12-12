@@ -71,7 +71,7 @@ constexpr con::Rgb stream_fallback_rgb(con::StreamKind stream_kind) noexcept
 
 ImVec4 resolve_run_color(const con::StyledRun & run, con::StreamKind stream_kind) noexcept
 {
-    const con::Rgb rgb = run.getStyle().getForeground().resolveRgb(stream_fallback_rgb(stream_kind));
+    const con::Rgb rgb = con::resolve_rgb(run.getStyle().getForeground(), stream_fallback_rgb(stream_kind));
     const float alpha = run.getStyle().isDim() ? k_dim_alpha : k_opaque_alpha;
     return ImVec4(
         static_cast<float>(rgb.getR()) / k_rgb_channel_max,

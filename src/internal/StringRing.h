@@ -27,8 +27,8 @@ class StringRing
 public:
     [[nodiscard]] static StorageRequirements getStorageRequirements(std::size_t capacity, std::size_t max_entry_bytes) noexcept
     {
-        return container_overhead(2u) + storage_requirements_for<char>(computeStorageBytes(capacity, max_entry_bytes)) +
-            storage_requirements_for<Slot>(capacity);
+        return container_overhead(2u) + storage_requirements_of<char>(computeStorageBytes(capacity, max_entry_bytes)) +
+            storage_requirements_of<Slot>(capacity);
     }
 public:
     StringRing(std::pmr::memory_resource & resource, std::size_t capacity, std::size_t max_entry_bytes) :

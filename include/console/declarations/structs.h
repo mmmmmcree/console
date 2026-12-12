@@ -1,7 +1,6 @@
 #pragma once
 
 #include <console/config/macros.h>
-#include <console/declarations/color.h>
 #include <console/declarations/enums.h>
 
 #include <algorithm>
@@ -14,6 +13,44 @@
 
 LCF_CONSOLE_EXPORT
 namespace lcf::console {
+
+struct Rgb
+{
+    [[nodiscard]] constexpr std::uint8_t getR() const noexcept { return m_r; }
+    [[nodiscard]] constexpr std::uint8_t getG() const noexcept { return m_g; }
+    [[nodiscard]] constexpr std::uint8_t getB() const noexcept { return m_b; }
+    [[nodiscard]] constexpr bool operator==(const Rgb &) const noexcept = default;
+
+    std::uint8_t m_r = 0;
+    std::uint8_t m_g = 0;
+    std::uint8_t m_b = 0;
+};
+
+struct Color
+{
+    [[nodiscard]] constexpr ColorKind getKind() const noexcept { return m_kind; }
+    [[nodiscard]] constexpr bool isDefault() const noexcept { return m_kind == ColorKind::eDefault; }
+    [[nodiscard]] constexpr bool isIndexed() const noexcept { return m_kind == ColorKind::eIndexed; }
+    [[nodiscard]] constexpr bool isRgb() const noexcept { return m_kind == ColorKind::eRgb; }
+    [[nodiscard]] constexpr std::optional<std::uint8_t> getIndex() const noexcept
+    { return this->isIndexed() ? std::optional<std::uint8_t> {m_index} : std::nullopt; }
+    [[nodiscard]] constexpr std::optional<Rgb> getRgb() const noexcept
+    { return this->isRgb() ? std::optional<Rgb> {m_rgb} : std::nullopt; }
+    [[nodiscard]] constexpr bool operator==(const Color & other) const noexcept
+    {
+        if (m_kind != other.m_kind) { return false; }
+        switch (m_kind) {
+            case ColorKind::eDefault: { return true; }
+            case ColorKind::eIndexed: { return m_index == other.m_index; }
+            case ColorKind::eRgb: { return m_rgb == other.m_rgb; }
+        }
+        return false;
+    }
+
+    ColorKind m_kind = ColorKind::eDefault;
+    std::uint8_t m_index = 0;
+    Rgb m_rgb {};
+};
 
 struct TextStyle
 {
@@ -111,7 +148,5 @@ struct StorageRequirements
     std::size_t m_size_bytes = 0;
     std::size_t m_alignment = 1;
 };
-
-[[nodiscard]] constexpr StorageRequirements operator+(StorageRequirements left, StorageRequirements right) noexcept { return left += right; }
 
 } // namespace lcf::console

@@ -14,7 +14,6 @@
 #include <console/utils/storage.h>
 
 #include <chrono>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -92,20 +91,5 @@ private:
 };
 
 [[nodiscard]] LCF_CONSOLE_API std::expected<Console, std::error_code> make_console(const ConsoleOptions & options = {}) noexcept;
-[[nodiscard]] LCF_CONSOLE_API StorageRequirements get_storage_requirements(const ConsoleOptions & options) noexcept;
-
-template <typename Target>
-requires std::same_as<Target, Console> or std::same_as<Target, ReadBuffer>
-[[nodiscard]] StorageRequirements get_storage_requirements(const ConsoleOptions & options) noexcept
-{
-    if constexpr (std::same_as<Target, Console>) { return get_storage_requirements(options); }
-    else {
-        return details::container_overhead(3u) + storage_requirements_for<char>(options.getTextBufferBytes()) +
-            storage_requirements_for<StyledRun>(options.getMaxRuns()) +
-            storage_requirements_for<StyledLine>(options.getMaxLines());
-    }
-}
-
-[[nodiscard]] LCF_CONSOLE_API int version() noexcept;
 
 } // namespace lcf::console

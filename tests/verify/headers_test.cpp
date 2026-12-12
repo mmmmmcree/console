@@ -21,6 +21,15 @@ namespace con = lcf::console;
 
 namespace {
 
+template <typename Target, typename... Args>
+concept can_query_storage = requires(Args... args) { con::storage_requirements_of<Target>(args...); };
+
+static_assert(not can_query_storage<con::Console> and not can_query_storage<con::ReadBuffer>);
+static_assert(not can_query_storage<con::Console, std::size_t> and not can_query_storage<con::ReadBuffer, std::size_t>);
+static_assert(not can_query_storage<char, con::ConsoleOptions>);
+static_assert(con::storage_requirements_of<char>(1024).getSizeBytes() == 1024u);
+static_assert(con::storage_requirements_of<con::StyledRun>().getSizeBytes() == sizeof(con::StyledRun));
+
 class CountingResource final : public std::pmr::memory_resource
 {
 public:
@@ -61,9 +70,8 @@ bool wait_for_condition(auto && pred, std::chrono::milliseconds timeout = std::c
 
 } // namespace
 
-TEST(PublicApi, VersionConceptsColorPaletteAndOptions)
+TEST(PublicApi, ConceptsColorPaletteAndOptions)
 {
-    EXPECT_EQ(con::version(), 1);
     static_assert(con::wakeable_c<con::Console>);
     static_assert(con::wakeable_c<CountingWakeable>);
     static_assert(con::wakeable_c<con::AnyWakeableRef>);
@@ -82,13 +90,14 @@ TEST(PublicApi, VersionConceptsColorPaletteAndOptions)
     static_assert(con::xterm_color_to_rgb(196u) == con::Rgb {255u, 0u, 0u});
     static_assert(con::xterm_color_to_rgb(232u) == con::Rgb {8u, 8u, 8u});
     static_assert(con::make_rgb_color({10u, 20u, 30u}).getRgb() == con::Rgb {10u, 20u, 30u});
-    static_assert(con::make_rgb_color(10u, 20u, 30u).toRgb() == con::Rgb {10u, 20u, 30u});
-    static_assert(con::make_rgb_color(10u, 20u, 30u).resolveRgb({}) == con::Rgb {10u, 20u, 30u});
+    static_assert(con::to_rgb(con::make_rgb_color(10u, 20u, 30u)) == con::Rgb {10u, 20u, 30u});
+    static_assert(con::resolve_rgb(con::make_rgb_color(10u, 20u, 30u), {}) == con::Rgb {10u, 20u, 30u});
+    static_assert(con::to_rgb(con::make_indexed_color(0u)) == con::xterm_color_to_rgb(0u));
     static_assert(con::make_indexed_color(0u).getIndex() == 0u);
     static_assert(not con::Color {}.getIndex().has_value());
     static_assert(not con::Color {}.getRgb().has_value());
-    static_assert(not con::Color {}.toRgb().has_value());
-    static_assert(con::Color {}.resolveRgb({1u, 2u, 3u}) == con::Rgb {1u, 2u, 3u});
+    static_assert(not con::to_rgb({}).has_value());
+    static_assert(con::resolve_rgb({}, {1u, 2u, 3u}) == con::Rgb {1u, 2u, 3u});
     static_assert(con::Color {.m_kind = con::ColorKind::eDefault, .m_index = 7u} == con::Color {});
     static_assert((con::StorageRequirements {16u, 8u} + con::StorageRequirements {4u, 0u}).getSizeBytes() == 20u);
     static_assert([]() constexpr {
@@ -116,9 +125,8 @@ TEST(PublicApi, VersionConceptsColorPaletteAndOptions)
     EXPECT_TRUE(static_cast<bool>(console_options.getWakeTarget(con::WakeTargetKind::eInput)));
     EXPECT_EQ(console_options.getWakeTarget<con::WakeTargetKind::eOutput>(), con::AnyWakeableRef {output_wake});
     EXPECT_EQ(std::addressof(console_options.getMemoryResource()), std::pmr::get_default_resource());
-    EXPECT_GT(con::get_storage_requirements(console_options).getSizeBytes(), 0u);
-    EXPECT_EQ(con::get_storage_requirements(console_options), con::get_storage_requirements<con::Console>(console_options));
-    EXPECT_GT(con::get_storage_requirements<con::ReadBuffer>(console_options).getSizeBytes(), 0u);
+    EXPECT_GT(con::storage_requirements_of<con::Console>(console_options).getSizeBytes(), 0u);
+    EXPECT_GT(con::storage_requirements_of<con::ReadBuffer>(console_options).getSizeBytes(), 0u);
 }
 
 TEST(Error, CustomErrorCategoryAndCodes)
@@ -212,7 +220,7 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
     console_options.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(8192).setHistoryCapacity(16).setMaxInputBytes(1024).setSubmittedQueueCapacity(16)
         .addFlags(con::ConsoleFlags::eEchoSubmittedInput);
 
-    const auto req = con::get_storage_requirements(console_options) + con::get_storage_requirements<con::ReadBuffer>(console_options);
+    const auto req = con::storage_requirements_of<con::Console>(console_options) + con::storage_requirements_of<con::ReadBuffer>(console_options);
     std::vector<std::byte> storage(req.getSizeBytes());
     std::pmr::monotonic_buffer_resource mono {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     CountingResource counting {&mono};

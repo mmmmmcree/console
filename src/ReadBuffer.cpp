@@ -52,4 +52,11 @@ bool ReadBuffer::sync(const Console & console)
     }
 }
 
+template <>
+StorageRequirements storage_requirements_of<ReadBuffer>(const ConsoleOptions & options) noexcept
+{
+    return details::container_overhead(3u) + storage_requirements_of<char>(options.getTextBufferBytes()) +
+        storage_requirements_of<StyledRun>(options.getMaxRuns()) + storage_requirements_of<StyledLine>(options.getMaxLines());
+}
+
 } // namespace lcf::console
