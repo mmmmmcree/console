@@ -38,8 +38,8 @@ namespace lcf::console::details {
 
 struct IoRedirectCallbacks
 {
-    void emitOutput(StreamKind stream, std::string_view chunk) const noexcept
-    { if (m_on_output) { m_on_output(stream, chunk); } }
+    void emitOutput(StreamKind stream_kind, std::string_view chunk) const noexcept
+    { if (m_on_output) { m_on_output(stream_kind, chunk); } }
 
     void emitOriginalStdin(std::string_view line) const noexcept
     { if (m_on_original_stdin) { m_on_original_stdin(line); } }

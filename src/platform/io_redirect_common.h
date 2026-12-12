@@ -23,12 +23,12 @@ struct OutputChannelSpec
 {
     std::size_t m_index = 0;
     StandardStreamFlags m_stream_flag = StandardStreamFlags::eNone;
-    StreamKind m_stream = StreamKind::eStdout;
+    StreamKind m_stream_kind = StreamKind::eStdout;
 };
 
 inline constexpr std::array<OutputChannelSpec, k_output_channel_count> k_output_channel_specs {{
-    {.m_index = 0u, .m_stream_flag = StandardStreamFlags::eStdout, .m_stream = StreamKind::eStdout},
-    {.m_index = 1u, .m_stream_flag = StandardStreamFlags::eStderr, .m_stream = StreamKind::eStderr},
+    {.m_index = 0u, .m_stream_flag = StandardStreamFlags::eStdout, .m_stream_kind = StreamKind::eStdout},
+    {.m_index = 1u, .m_stream_flag = StandardStreamFlags::eStderr, .m_stream_kind = StreamKind::eStderr},
 }};
 
 struct PendingLineBuffer

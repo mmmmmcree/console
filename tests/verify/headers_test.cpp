@@ -78,18 +78,18 @@ TEST(PublicApi, VersionConceptsColorPaletteAndOptions)
     static_assert(std::is_aggregate_v<con::StyledLine>);
     static_assert(std::is_aggregate_v<con::InputState>);
     static_assert(std::is_aggregate_v<con::ConsoleSnapshot>);
-    static_assert(con::Color::xterm_color_to_rgb(196u) == con::Rgb {255u, 0u, 0u});
-    static_assert(con::Color::xterm_color_to_rgb(232u) == con::Rgb {8u, 8u, 8u});
-    static_assert(con::Color::rgb({10u, 20u, 30u}).getRgb() == con::Rgb {10u, 20u, 30u});
-    static_assert(con::Color::rgb(10u, 20u, 30u).toRgb() == con::Rgb {10u, 20u, 30u});
-    static_assert(con::Color::rgb(10u, 20u, 30u).resolveRgb({}) == con::Rgb {10u, 20u, 30u});
-    static_assert(con::Color::indexed(0u).getIndex() == 0u);
-    static_assert(not con::Color::default_color().getIndex().has_value());
-    static_assert(not con::Color::default_color().getRgb().has_value());
-    static_assert(not con::Color::default_color().toRgb().has_value());
-    static_assert(con::Color::default_color().resolveRgb({1u, 2u, 3u}) == con::Rgb {1u, 2u, 3u});
-    static_assert(con::Color {.m_kind = con::ColorKind::eDefault, .m_index = 7u} == con::Color::default_color());
-    static_assert((con::StorageRequirements {16u, 8u} + con::StorageRequirements {4u, 0u}).getSizeInBytes() == 20u);
+    static_assert(con::xterm_color_to_rgb(196u) == con::Rgb {255u, 0u, 0u});
+    static_assert(con::xterm_color_to_rgb(232u) == con::Rgb {8u, 8u, 8u});
+    static_assert(con::make_rgb_color({10u, 20u, 30u}).getRgb() == con::Rgb {10u, 20u, 30u});
+    static_assert(con::make_rgb_color(10u, 20u, 30u).toRgb() == con::Rgb {10u, 20u, 30u});
+    static_assert(con::make_rgb_color(10u, 20u, 30u).resolveRgb({}) == con::Rgb {10u, 20u, 30u});
+    static_assert(con::make_indexed_color(0u).getIndex() == 0u);
+    static_assert(not con::Color {}.getIndex().has_value());
+    static_assert(not con::Color {}.getRgb().has_value());
+    static_assert(not con::Color {}.toRgb().has_value());
+    static_assert(con::Color {}.resolveRgb({1u, 2u, 3u}) == con::Rgb {1u, 2u, 3u});
+    static_assert(con::Color {.m_kind = con::ColorKind::eDefault, .m_index = 7u} == con::Color {});
+    static_assert((con::StorageRequirements {16u, 8u} + con::StorageRequirements {4u, 0u}).getSizeBytes() == 20u);
     static_assert([]() constexpr {
         con::ConsoleOptions opts {};
         opts.setMaxLines(32u).addRedirectStreams(con::StandardStreamFlags::eAll).addFlags(con::ConsoleFlags::eEchoSubmittedInput);
@@ -115,9 +115,9 @@ TEST(PublicApi, VersionConceptsColorPaletteAndOptions)
     EXPECT_TRUE(static_cast<bool>(console_options.getWakeTarget(con::WakeTargetKind::eInput)));
     EXPECT_EQ(console_options.getWakeTarget<con::WakeTargetKind::eOutput>(), con::AnyWakeableRef {output_wake});
     EXPECT_EQ(std::addressof(console_options.getMemoryResource()), std::pmr::get_default_resource());
-    EXPECT_GT(con::get_storage_requirements(console_options).getSizeInBytes(), 0u);
+    EXPECT_GT(con::get_storage_requirements(console_options).getSizeBytes(), 0u);
     EXPECT_EQ(con::get_storage_requirements(console_options), con::get_storage_requirements<con::Console>(console_options));
-    EXPECT_GT(con::get_storage_requirements<con::ReadBuffer>(console_options).getSizeInBytes(), 0u);
+    EXPECT_GT(con::get_storage_requirements<con::ReadBuffer>(console_options).getSizeBytes(), 0u);
 }
 
 TEST(Error, CustomErrorCategoryAndCodes)
@@ -139,7 +139,7 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
         .addFlags(con::ConsoleFlags::eEchoSubmittedInput);
 
     const auto req = con::get_storage_requirements(console_options) + con::get_storage_requirements<con::ReadBuffer>(console_options);
-    std::vector<std::byte> storage(req.getSizeInBytes() + req.getAlignment() + 2048u);
+    std::vector<std::byte> storage(req.getSizeBytes() + req.getAlignment() + 2048u);
     std::pmr::monotonic_buffer_resource mono {storage.data(), storage.size(), std::pmr::null_memory_resource()};
     CountingResource counting {&mono};
     console_options.setMemoryResource(counting);
@@ -203,7 +203,7 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
     for (const auto & run : read_buf[0].getRuns()) { line0_styles.push_back(run.getStyle()); }
     ASSERT_EQ(line0_styles.size(), 2u);
     EXPECT_TRUE(line0_styles[0].isBold());
-    EXPECT_EQ(line0_styles[0].getForeground(), con::Color::rgb(12u, 34u, 56u));
+    EXPECT_EQ(line0_styles[0].getForeground(), con::make_rgb_color(12u, 34u, 56u));
     EXPECT_TRUE(line0_styles[1].getForeground().isDefault());
 
     // Verify random access, reverse view, move stability, and lock-free mutation during read.
@@ -247,15 +247,15 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
     ASSERT_EQ(sgr_styles.size(), 4u); // D and E share default style and coalesce into one run.
     EXPECT_TRUE(sgr_styles[0].isBold() and sgr_styles[0].isDim() and sgr_styles[0].isItalic());
     EXPECT_TRUE(sgr_styles[0].isUnderlined() and sgr_styles[0].isInverse() and sgr_styles[0].isStrikethrough());
-    EXPECT_EQ(sgr_styles[0].getForeground(), con::Color::indexed(1u));
-    EXPECT_EQ(sgr_styles[0].getBackground(), con::Color::indexed(2u));
+    EXPECT_EQ(sgr_styles[0].getForeground(), con::make_indexed_color(1u));
+    EXPECT_EQ(sgr_styles[0].getBackground(), con::make_indexed_color(2u));
 
     EXPECT_EQ(sgr_styles[1].getFlags(), con::TextStyleFlags::eNone);
-    EXPECT_EQ(sgr_styles[1].getForeground(), con::Color::indexed(9u));
-    EXPECT_EQ(sgr_styles[1].getBackground(), con::Color::indexed(12u));
+    EXPECT_EQ(sgr_styles[1].getForeground(), con::make_indexed_color(9u));
+    EXPECT_EQ(sgr_styles[1].getBackground(), con::make_indexed_color(12u));
 
-    EXPECT_EQ(sgr_styles[2].getForeground(), con::Color::indexed(200u));
-    EXPECT_EQ(sgr_styles[2].getBackground(), con::Color::rgb(1u, 2u, 3u));
+    EXPECT_EQ(sgr_styles[2].getForeground(), con::make_indexed_color(200u));
+    EXPECT_EQ(sgr_styles[2].getBackground(), con::make_rgb_color(1u, 2u, 3u));
 
     EXPECT_TRUE(sgr_styles[3].getForeground().isDefault());
     EXPECT_TRUE(sgr_styles[3].getBackground().isDefault());
@@ -266,6 +266,17 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
     console.write("\x1b[3Jfresh\n");
     ASSERT_EQ(console.getSnapshot().getLineCount(), 1u);
     EXPECT_EQ(console.copyLineText(0), "fresh");
+
+    console.clear();
+    console.write("\x1b[38;5;999");
+    console.write("999mA\x1b[0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;31;32mB\x1b[32;mC");
+    const auto boundary_lines = console.readLines();
+    ASSERT_EQ(boundary_lines.size(), 1u);
+    const auto runs = boundary_lines.front().getRuns();
+    ASSERT_EQ(runs.size(), 3u);
+    EXPECT_EQ(runs[0].getStyle().getForeground(), con::make_indexed_color(255u));
+    EXPECT_EQ(runs[1].getStyle().getForeground(), con::make_indexed_color(1u));
+    EXPECT_TRUE(runs[2].getStyle().getForeground().isDefault());
 }
 
 TEST(LineEditor, Utf8NavigationHistoryCompletionAndSubmittedQueue)
@@ -397,9 +408,9 @@ TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
 
     EXPECT_EQ(console.attachStandardStreams(con::StandardStreamFlags::eNone), con::errc::invalid_argument);
     ASSERT_FALSE(static_cast<bool>(console.attachStandardStreams()));
-    EXPECT_TRUE(console.isStandardStreamsAttached());
+    EXPECT_TRUE(console.hasAttachedStandardStreams());
     EXPECT_EQ(console.getAttachedStandardStreams(), con::StandardStreamFlags::eAll);
-    EXPECT_TRUE(console.getSnapshot().isStandardStreamsAttached());
+    EXPECT_TRUE(console.getSnapshot().hasAttachedStandardStreams());
     EXPECT_EQ(console.getSnapshot().getAttachedStandardStreams(), con::StandardStreamFlags::eAll);
     EXPECT_FALSE(con::has_flags(console.getFlags(), con::ConsoleFlags::eMirrorOriginalStreams));
     EXPECT_EQ(console.attachStandardStreams(), con::errc::already_attached);
@@ -451,16 +462,16 @@ TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
     for (const auto & line : console.readLines()) {
         std::string full;
         for (const auto & r : line.getRuns()) { full.append(r.getText()); }
-        if (full == "stdout-banner" and line.getStream() == con::StreamKind::eStdout) { saw_stdout = true; }
-        if (full == "stderr-notice" and line.getStream() == con::StreamKind::eStderr) { saw_stderr = true; }
-        if (full == "> /ping 42" and line.getStream() == con::StreamKind::eInputEcho) { saw_echo = true; }
+        if (full == "stdout-banner" and line.getStreamKind() == con::StreamKind::eStdout) { saw_stdout = true; }
+        if (full == "stderr-notice" and line.getStreamKind() == con::StreamKind::eStderr) { saw_stderr = true; }
+        if (full == "> /ping 42" and line.getStreamKind() == con::StreamKind::eInputEcho) { saw_echo = true; }
     }
     EXPECT_TRUE(saw_stdout);
     EXPECT_TRUE(saw_stderr);
     EXPECT_TRUE(saw_echo);
 
     console.detachStandardStreams();
-    EXPECT_FALSE(console.isStandardStreamsAttached());
+    EXPECT_FALSE(console.hasAttachedStandardStreams());
 }
 
 TEST(IoRedirect, ExternalDriverThreadDrainsHighVolumeFloodNoDeadlock)

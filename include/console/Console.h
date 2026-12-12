@@ -9,7 +9,9 @@
 #include <console/options.h>
 #include <console/ReadBuffer.h>
 #include <console/utils/AnyWakeableRef.h>
+#include <console/utils/color.h>
 #include <console/utils/enum_flags.h>
+#include <console/utils/storage.h>
 
 #include <chrono>
 #include <concepts>
@@ -26,11 +28,6 @@
 
 LCF_CONSOLE_EXPORT
 namespace lcf::console {
-
-namespace details {
-struct ConsoleAccess;
-struct ConsoleImpl;
-} // namespace details
 
 // Zero-thread externally driven console core.
 // When standard streams are attached, drive drainReadyIo()/waitUntil() from a dedicated
@@ -50,13 +47,13 @@ public:
     LCF_CONSOLE_API Console & operator=(Console &&) noexcept;
     [[nodiscard]] explicit operator bool() const noexcept { return m_impl_up != nullptr; }
 public:
-    LCF_CONSOLE_API void write(std::string_view utf8_ansi, StreamKind stream = StreamKind::eStdout) noexcept;
-    LCF_CONSOLE_API void writeLine(std::string_view utf8_ansi, StreamKind stream = StreamKind::eStdout) noexcept;
-    LCF_CONSOLE_API void clear(ConsoleClearFlags targets = ConsoleClearFlags::eOutput) noexcept;
+    LCF_CONSOLE_API void write(std::string_view utf8_ansi, StreamKind stream_kind = StreamKind::eStdout) noexcept;
+    LCF_CONSOLE_API void writeLine(std::string_view utf8_ansi, StreamKind stream_kind = StreamKind::eStdout) noexcept;
+    LCF_CONSOLE_API void clear(ConsoleClearFlags clear_flags = ConsoleClearFlags::eOutput) noexcept;
     [[nodiscard]] LCF_CONSOLE_API std::error_code attachStandardStreams(StandardStreamFlags streams = StandardStreamFlags::eAll) noexcept;
     LCF_CONSOLE_API void detachStandardStreams() noexcept;
     [[nodiscard]] LCF_CONSOLE_API StandardStreamFlags getAttachedStandardStreams() const noexcept;
-    [[nodiscard]] LCF_CONSOLE_API bool isStandardStreamsAttached() const noexcept;
+    [[nodiscard]] LCF_CONSOLE_API bool hasAttachedStandardStreams() const noexcept;
     [[nodiscard]] LCF_CONSOLE_API ConsoleFlags getFlags() const noexcept;
     LCF_CONSOLE_API void addFlags(ConsoleFlags flags) noexcept;
     LCF_CONSOLE_API void removeFlags(ConsoleFlags flags) noexcept;
@@ -71,11 +68,11 @@ public:
     [[nodiscard]] LCF_CONSOLE_API std::optional<std::string> tryPopSubmittedLine();
     [[nodiscard]] LCF_CONSOLE_API std::error_code writeStdinBytes(std::string_view utf8_bytes) noexcept;
     LCF_CONSOLE_API void feedText(std::string_view utf8_text) noexcept;
-    LCF_CONSOLE_API void feedKey(EditKey key) noexcept;
+    LCF_CONSOLE_API void feedKey(EditKey edit_key) noexcept;
     LCF_CONSOLE_API void setInputText(std::string_view utf8_text) noexcept;
-    LCF_CONSOLE_API void setWakeTarget(WakeTargetKind kind, AnyWakeableRef wake_target) noexcept;
-    template <WakeTargetKind kind>
-    void setWakeTarget(AnyWakeableRef wake_target) noexcept { this->setWakeTarget(kind, wake_target); }
+    LCF_CONSOLE_API void setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept;
+    template <WakeTargetKind wake_target_kind>
+    void setWakeTarget(AnyWakeableRef wake_target) noexcept { this->setWakeTarget(wake_target_kind, wake_target); }
     LCF_CONSOLE_API void setCompletionCallback(completion_callback_t callback) noexcept;
     LCF_CONSOLE_API void setLineCallback(line_callback_t callback) noexcept;
     [[nodiscard]] LCF_CONSOLE_API std::uint64_t getRevision() const noexcept;
@@ -85,10 +82,11 @@ public:
     [[nodiscard]] LCF_CONSOLE_API ReadBuffer readLines(std::pmr::memory_resource & resource = *std::pmr::get_default_resource()) const;
 private:
     friend bool ReadBuffer::sync(const Console &);
-    friend struct details::ConsoleAccess;
+    friend LCF_CONSOLE_API std::expected<Console, std::error_code> make_console(const ConsoleOptions &) noexcept;
     struct ImplDeleter { LCF_CONSOLE_API void operator()(details::ConsoleImpl * impl_p) const noexcept; };
 private:
-    explicit Console(std::unique_ptr<details::ConsoleImpl, ImplDeleter> impl_up) noexcept;
+    [[nodiscard]] details::ConsoleImpl & getImpl() const noexcept;
+    bool syncReadBuffer(ReadBuffer & target) const;
 private:
     std::unique_ptr<details::ConsoleImpl, ImplDeleter> m_impl_up {};
 };
@@ -100,12 +98,11 @@ template <typename Target>
 requires std::same_as<Target, Console> or std::same_as<Target, ReadBuffer>
 [[nodiscard]] StorageRequirements get_storage_requirements(const ConsoleOptions & options) noexcept
 {
-    if constexpr (std::same_as<Target, Console>) {
-        return get_storage_requirements(options);
-    } else {
-        return StorageRequirements::for_type<char>(options.getTextBufferBytes()) +
-            StorageRequirements::for_type<StyledRun>(options.getMaxRuns()) +
-            StorageRequirements::for_type<StyledLine>(options.getMaxLines());
+    if constexpr (std::same_as<Target, Console>) { return get_storage_requirements(options); }
+    else {
+        return storage_requirements_for<char>(options.getTextBufferBytes()) +
+            storage_requirements_for<StyledRun>(options.getMaxRuns()) +
+            storage_requirements_for<StyledLine>(options.getMaxLines());
     }
 }
 

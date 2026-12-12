@@ -16,7 +16,7 @@ namespace lcf::console::details {
 class LineEditor
 {
 public:
-    [[nodiscard]] static StorageRequirements storage_requirements(std::size_t max_input_bytes, std::size_t history_capacity) noexcept;
+    [[nodiscard]] static StorageRequirements getStorageRequirements(std::size_t max_input_bytes, std::size_t history_capacity) noexcept;
 public:
     LineEditor(std::pmr::memory_resource & resource, std::size_t max_input_bytes, std::size_t history_capacity);
 public:
@@ -24,25 +24,23 @@ public:
     void setText(std::string_view utf8_text) noexcept;
     void clear() noexcept;
     void pushHistory(std::string_view line) noexcept;
-    void feedKey(EditKey key) noexcept;
+    void feedKey(EditKey edit_key) noexcept;
 
     [[nodiscard]] std::string_view getInputView() const noexcept { return m_input; }
     [[nodiscard]] std::size_t getHistoryCount() const noexcept { return m_history.size(); }
     [[nodiscard]] InputState copyState() const;
 private:
-    void assignBuffer(std::string_view text) noexcept;
-    void eraseBeforeCursor() noexcept;
-    void eraseAtCursor() noexcept;
-    void stepHistoryOlder() noexcept;
-    void stepHistoryNewer() noexcept;
-    void commitCurrentInput() noexcept;
+    void assignInputText(std::string_view text) noexcept;
+    void eraseRange(std::size_t first, std::size_t last) noexcept;
+    void selectPreviousHistoryEntry() noexcept;
+    void selectNextHistoryEntry() noexcept;
 private:
     std::size_t m_max_input_bytes = 0;
     std::pmr::string m_input;
     std::pmr::string m_draft;
     std::size_t m_cursor = 0;
     StringRing m_history;
-    std::optional<std::size_t> m_history_cursor {};
+    std::optional<std::size_t> m_history_index {};
 };
 
 } // namespace lcf::console::details

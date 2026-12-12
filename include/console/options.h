@@ -38,17 +38,17 @@ public:
     constexpr Self & setInputPrompt(std::string_view prompt) { m_input_prompt.assign(prompt); return *this; }
     constexpr Self & addRedirectStreams(StandardStreamFlags streams) noexcept { m_redirect_streams |= streams; return *this; }
     constexpr Self & addFlags(ConsoleFlags flags) noexcept { m_flags |= flags; return *this; }
-    constexpr Self & setWakeTarget(WakeTargetKind kind, AnyWakeableRef wake_target) noexcept
+    constexpr Self & setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept
     {
-        const std::size_t index = std::to_underlying(kind);
+        const std::size_t index = std::to_underlying(wake_target_kind);
         assert(index < m_wake_targets.size());
         m_wake_targets[index] = wake_target;
         return *this;
     }
-    template <WakeTargetKind kind>
+    template <WakeTargetKind wake_target_kind>
     constexpr Self & setWakeTarget(AnyWakeableRef wake_target) noexcept
     {
-        std::get<std::to_underlying(kind)>(m_wake_targets) = wake_target;
+        std::get<std::to_underlying(wake_target_kind)>(m_wake_targets) = wake_target;
         return *this;
     }
     constexpr Self & setMemoryResource(std::pmr::memory_resource & resource) noexcept { m_memory_resource_p = std::addressof(resource); return *this; }
@@ -62,11 +62,11 @@ public:
     [[nodiscard]] constexpr std::string_view getInputPrompt() const noexcept { return m_input_prompt; }
     [[nodiscard]] constexpr StandardStreamFlags getRedirectStreams() const noexcept { return m_redirect_streams; }
     [[nodiscard]] constexpr ConsoleFlags getFlags() const noexcept { return m_flags; }
-    template <WakeTargetKind kind>
-    [[nodiscard]] constexpr AnyWakeableRef getWakeTarget() const noexcept { return std::get<std::to_underlying(kind)>(m_wake_targets); }
-    [[nodiscard]] constexpr AnyWakeableRef getWakeTarget(WakeTargetKind kind) const noexcept
+    template <WakeTargetKind wake_target_kind>
+    [[nodiscard]] constexpr AnyWakeableRef getWakeTarget() const noexcept { return std::get<std::to_underlying(wake_target_kind)>(m_wake_targets); }
+    [[nodiscard]] constexpr AnyWakeableRef getWakeTarget(WakeTargetKind wake_target_kind) const noexcept
     {
-        const std::size_t index = std::to_underlying(kind);
+        const std::size_t index = std::to_underlying(wake_target_kind);
         assert(index < m_wake_targets.size());
         return m_wake_targets[index];
     }

@@ -129,10 +129,10 @@ private:
     [[nodiscard]] bool canForwardOriginalStdin(IoStateFlags state) const noexcept
     { return has_flags(state, IoStateFlags::eForwardOriginalStdin) and m_stdin.m_original_available and m_stdin.m_orig_handle != nullptr; }
     [[nodiscard]] bool readOutputPipe(
-        Win32OutputChannel & channel, StreamKind stream,
+        Win32OutputChannel & channel, StreamKind stream_kind,
         const IoRedirectCallbacks & callbacks, bool mirror_original) noexcept;
     void drainOutputPipeOnClose(
-        Win32OutputChannel & channel, StreamKind stream,
+        Win32OutputChannel & channel, StreamKind stream_kind,
         const IoRedirectCallbacks & callbacks, bool mirror_original) noexcept;
     [[nodiscard]] bool readOriginalStdin(const IoRedirectCallbacks & callbacks, bool mirror_original) noexcept;
     void appendAndMirrorCodepoint(char32_t codepoint, HANDLE orig_stdout, bool mirror_original) noexcept;
@@ -147,105 +147,7 @@ private:
     HANDLE m_wake_event = nullptr;
 };
 
-IoRedirector::IoRedirector() : m_backend_up(std::make_unique<Backend>()) {}
-
-IoRedirector::~IoRedirector() noexcept
-{
-    this->detach();
-}
-
-std::error_code IoRedirector::attach(StandardStreamFlags streams, ConsoleFlags behavior_flags, IoRedirectCallbacks callbacks) noexcept
-{
-    if (this->isAttached()) { return make_error_code(errc::already_attached); }
-    m_callbacks = std::move(callbacks);
-    m_state.fetch_and(static_cast<std::uint8_t>(~std::to_underlying(IoStateFlags::eBehaviorMask)), std::memory_order_acq_rel);
-    this->addFlags(behavior_flags);
-    flush_standard_output_streams();
-
-    for (const OutputChannelSpec & spec : k_output_channel_specs) {
-        if (not has_flags(streams, spec.m_stream_flag)) { continue; }
-        if (const std::error_code ec = m_backend_up->attachOutput(spec.m_index)) {
-            this->detach();
-            return ec;
-        }
-        m_active_streams |= spec.m_stream_flag;
-    }
-
-    if (has_flags(streams, StandardStreamFlags::eStdin)) {
-        if (const std::error_code ec = m_backend_up->attachStdin()) {
-            this->detach();
-            return ec;
-        }
-        m_active_streams |= StandardStreamFlags::eStdin;
-    }
-
-    m_state.fetch_or(std::to_underlying(IoStateFlags::eAttached), std::memory_order_acq_rel);
-    return {};
-}
-
-void IoRedirector::detach() noexcept
-{
-    constexpr std::uint8_t k_attached_bit = std::to_underlying(IoStateFlags::eAttached);
-    const std::uint8_t prev = m_state.fetch_and(static_cast<std::uint8_t>(~k_attached_bit), std::memory_order_acq_rel);
-    if ((prev & k_attached_bit) == 0u and m_active_streams == StandardStreamFlags::eNone) { return; }
-    const StandardStreamFlags active = std::exchange(m_active_streams, StandardStreamFlags::eNone);
-    m_backend_up->detach(active, m_stdin_mutex, m_callbacks, static_cast<IoStateFlags>(prev));
-    this->wake();
-}
-
-std::error_code IoRedirector::writeStdin(std::string_view utf8_bytes) noexcept
-{
-    if (utf8_bytes.empty()) { return {}; }
-    std::scoped_lock lock {m_stdin_mutex};
-    return m_backend_up->writeStdin(utf8_bytes);
-}
-
-bool IoRedirector::drainReadyIo() noexcept
-{
-    m_backend_up->resetWake();
-    m_state.fetch_and(static_cast<std::uint8_t>(~std::to_underlying(IoStateFlags::eWakePending)), std::memory_order_acq_rel);
-    bool processed = false;
-    while (true) {
-        const auto state = static_cast<IoStateFlags>(m_state.load(std::memory_order_acquire));
-        if (not m_backend_up->readReadyIo(m_callbacks, state)) { break; }
-        processed = true;
-    }
-    return processed;
-}
-
-bool IoRedirector::hasPendingIo() const noexcept
-{
-    const auto state = static_cast<IoStateFlags>(m_state.load(std::memory_order_acquire));
-    return m_backend_up->hasPendingIo(state);
-}
-
-bool IoRedirector::canWait() const noexcept
-{
-    const auto state = static_cast<IoStateFlags>(m_state.load(std::memory_order_acquire));
-    return not has_flags(state, IoStateFlags::eWakePending) and not m_backend_up->hasPendingIo(state);
-}
-
-std::error_code IoRedirector::waitUntil(clock_t::time_point deadline) noexcept
-{
-    constexpr std::uint8_t k_wake_bit = std::to_underlying(IoStateFlags::eWakePending);
-    m_backend_up->resetWake();
-    const std::uint8_t prev = m_state.fetch_and(static_cast<std::uint8_t>(~k_wake_bit), std::memory_order_acq_rel);
-    const auto state = static_cast<IoStateFlags>(prev & ~k_wake_bit);
-    if ((prev & k_wake_bit) != 0u or m_backend_up->hasPendingIo(state)) { return {}; }
-    const auto wait_result = m_backend_up->waitUntil(deadline, state);
-    if (not wait_result) { return wait_result.error(); }
-    if (*wait_result) {
-        m_backend_up->resetWake();
-        m_state.fetch_and(static_cast<std::uint8_t>(~k_wake_bit), std::memory_order_acq_rel);
-    }
-    return {};
-}
-
-void IoRedirector::wake() noexcept
-{
-    m_state.fetch_or(std::to_underlying(IoStateFlags::eWakePending), std::memory_order_acq_rel);
-    m_backend_up->signalWake();
-}
+#include "platform/IoRedirector.inl"
 
 std::error_code IoRedirector::Backend::attachOutput(std::size_t channel_index) noexcept
 {
@@ -350,7 +252,7 @@ void IoRedirector::Backend::detach(
 
     // Drain any bytes still buffered in the pipes now that write ends are closed.
     for (auto && [channel, spec] : std::views::zip(m_outputs, k_output_channel_specs)) {
-        this->drainOutputPipeOnClose(channel, spec.m_stream, callbacks, mirror_original);
+        this->drainOutputPipeOnClose(channel, spec.m_stream_kind, callbacks, mirror_original);
         channel.close();
     }
     m_stdin.m_orig_handle = nullptr;
@@ -378,7 +280,7 @@ bool IoRedirector::Backend::readReadyIo(const IoRedirectCallbacks & callbacks, I
     const bool mirror_original = has_flags(state, IoStateFlags::eMirrorOriginalStreams);
     bool processed = false;
     for (auto && [channel, spec] : std::views::zip(m_outputs, k_output_channel_specs)) {
-        if (this->readOutputPipe(channel, spec.m_stream, callbacks, mirror_original)) { processed = true; }
+        if (this->readOutputPipe(channel, spec.m_stream_kind, callbacks, mirror_original)) { processed = true; }
     }
     if (this->canForwardOriginalStdin(state) and this->readOriginalStdin(callbacks, mirror_original)) {
         processed = true;
@@ -414,24 +316,24 @@ std::expected<bool, std::error_code> IoRedirector::Backend::waitUntil(clock_t::t
 }
 
 bool IoRedirector::Backend::readOutputPipe(
-    Win32OutputChannel & channel, StreamKind stream,
+    Win32OutputChannel & channel, StreamKind stream_kind,
     const IoRedirectCallbacks & callbacks, bool mirror_original) noexcept
 {
     const std::optional<std::string_view> chunk = channel.m_pipe.tryRead();
     if (not chunk.has_value()) { return false; }
-    callbacks.emitOutput(stream, *chunk);
+    callbacks.emitOutput(stream_kind, *chunk);
     if (mirror_original) { write_all_handle(channel.m_orig_handle, *chunk); }
     channel.m_pipe.arm();
     return true;
 }
 
 void IoRedirector::Backend::drainOutputPipeOnClose(
-    Win32OutputChannel & channel, StreamKind stream,
+    Win32OutputChannel & channel, StreamKind stream_kind,
     const IoRedirectCallbacks & callbacks, bool mirror_original) noexcept
 {
     while (true) {
         if (not channel.m_pipe.waitPending(k_close_drain_timeout_ms)) { break; }
-        if (not this->readOutputPipe(channel, stream, callbacks, mirror_original)) { break; }
+        if (not this->readOutputPipe(channel, stream_kind, callbacks, mirror_original)) { break; }
     }
 }
 

@@ -50,12 +50,16 @@ using lcf::console::EditKey;
 
 using lcf::console::Rgb;
 using lcf::console::Color;
+using lcf::console::make_indexed_color;
+using lcf::console::make_rgb_color;
+using lcf::console::xterm_color_to_rgb;
 using lcf::console::TextStyle;
 using lcf::console::StyledRun;
 using lcf::console::StyledLine;
 using lcf::console::InputState;
 using lcf::console::ConsoleSnapshot;
 using lcf::console::StorageRequirements;
+using lcf::console::storage_requirements_for;
 using lcf::console::operator+;
 
 using lcf::console::ConsoleOptions;

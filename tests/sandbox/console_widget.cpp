@@ -58,7 +58,7 @@ constexpr char ascii_to_lower(char ch) noexcept
     return (ch >= 'A' and ch <= 'Z') ? static_cast<char>(ch + ('a' - 'A')) : ch;
 }
 
-constexpr con::Rgb stream_fallback_rgb(con::StreamKind stream) noexcept
+constexpr con::Rgb stream_fallback_rgb(con::StreamKind stream_kind) noexcept
 {
     constexpr std::array<con::Rgb, 4> k_fallbacks {{
         {224u, 228u, 234u},
@@ -66,12 +66,12 @@ constexpr con::Rgb stream_fallback_rgb(con::StreamKind stream) noexcept
         {130u, 195u, 255u},
         {224u, 228u, 234u},
     }};
-    return k_fallbacks[std::to_underlying(stream)];
+    return k_fallbacks[std::to_underlying(stream_kind)];
 }
 
-ImVec4 resolve_run_color(const con::StyledRun & run, con::StreamKind stream) noexcept
+ImVec4 resolve_run_color(const con::StyledRun & run, con::StreamKind stream_kind) noexcept
 {
-    const con::Rgb rgb = run.getStyle().getForeground().resolveRgb(stream_fallback_rgb(stream));
+    const con::Rgb rgb = run.getStyle().getForeground().resolveRgb(stream_fallback_rgb(stream_kind));
     const float alpha = run.getStyle().isDim() ? k_dim_alpha : k_opaque_alpha;
     return ImVec4(
         static_cast<float>(rgb.getR()) / k_rgb_channel_max,
@@ -85,9 +85,9 @@ bool contains_case_insensitive(std::string_view haystack, std::string_view needl
     return std::ranges::contains_subrange(haystack, needle, {}, ascii_to_lower, ascii_to_lower);
 }
 
-void draw_styled_run(const con::StyledRun & run, con::StreamKind stream)
+void draw_styled_run(const con::StyledRun & run, con::StreamKind stream_kind)
 {
-    ImGui::PushStyleColor(ImGuiCol_Text, resolve_run_color(run, stream));
+    ImGui::PushStyleColor(ImGuiCol_Text, resolve_run_color(run, stream_kind));
     const std::string_view text = run.getText();
     ImGui::TextUnformatted(text.data(), text.data() + text.size());
     ImGui::PopStyleColor();
@@ -97,10 +97,10 @@ void draw_styled_line(const con::StyledLine & line)
 {
     const std::span<const con::StyledRun> runs = line.getRuns();
     if (runs.empty()) { ImGui::TextUnformatted(""); return; }
-    draw_styled_run(runs.front(), line.getStream());
+    draw_styled_run(runs.front(), line.getStreamKind());
     for (const con::StyledRun & run : runs.subspan(1u)) {
         ImGui::SameLine(0.0f, 0.0f);
-        draw_styled_run(run, line.getStream());
+        draw_styled_run(run, line.getStreamKind());
     }
 }
 

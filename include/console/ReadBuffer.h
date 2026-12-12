@@ -17,6 +17,7 @@ LCF_CONSOLE_EXPORT
 namespace lcf::console {
 
 class Console;
+namespace details { struct ConsoleImpl; }
 
 // Caller-owned read-only snapshot buffer of styled console lines.
 // Call sync(console) to refresh; no lock is held after sync() returns.
@@ -72,6 +73,7 @@ public:
     [[nodiscard]] const_iterator cbegin() const noexcept { return this->begin(); }
     [[nodiscard]] const_iterator cend() const noexcept { return this->end(); }
 private:
+    friend struct details::ConsoleImpl;
     std::pmr::memory_resource * m_resource_p = std::pmr::get_default_resource();
     std::uint64_t m_source_id = 0;
     std::uint64_t m_revision = 0;

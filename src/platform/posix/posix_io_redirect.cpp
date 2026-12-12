@@ -95,7 +95,7 @@ public:
 #endif
     }
 
-    [[nodiscard]] int readFd() const noexcept { return m_read_fd; }
+    [[nodiscard]] int getReadFd() const noexcept { return m_read_fd; }
 private:
     void init() noexcept
     {
@@ -151,7 +151,7 @@ private:
     [[nodiscard]] bool canForwardOriginalStdin(IoStateFlags state) const noexcept
     { return has_flags(state, IoStateFlags::eForwardOriginalStdin) and m_stdin.m_original_available and m_stdin.m_orig_fd >= 0; }
     [[nodiscard]] bool readOutputPipe(
-        PosixOutputChannel & channel, StreamKind stream,
+        PosixOutputChannel & channel, StreamKind stream_kind,
         const IoRedirectCallbacks & callbacks, bool mirror_original) noexcept;
     [[nodiscard]] bool readOriginalStdin(const IoRedirectCallbacks & callbacks) noexcept;
     [[nodiscard]] nfds_t collectPollFds(
@@ -162,105 +162,7 @@ private:
     PosixWakePipe m_wake_pipe {};
 };
 
-IoRedirector::IoRedirector() : m_backend_up(std::make_unique<Backend>()) {}
-
-IoRedirector::~IoRedirector() noexcept
-{
-    this->detach();
-}
-
-std::error_code IoRedirector::attach(StandardStreamFlags streams, ConsoleFlags behavior_flags, IoRedirectCallbacks callbacks) noexcept
-{
-    if (this->isAttached()) { return make_error_code(errc::already_attached); }
-    m_callbacks = std::move(callbacks);
-    m_state.fetch_and(static_cast<std::uint8_t>(~std::to_underlying(IoStateFlags::eBehaviorMask)), std::memory_order_acq_rel);
-    this->addFlags(behavior_flags);
-    flush_standard_output_streams();
-
-    for (const OutputChannelSpec & spec : k_output_channel_specs) {
-        if (not has_flags(streams, spec.m_stream_flag)) { continue; }
-        if (const std::error_code ec = m_backend_up->attachOutput(spec.m_index)) {
-            this->detach();
-            return ec;
-        }
-        m_active_streams |= spec.m_stream_flag;
-    }
-
-    if (has_flags(streams, StandardStreamFlags::eStdin)) {
-        if (const std::error_code ec = m_backend_up->attachStdin()) {
-            this->detach();
-            return ec;
-        }
-        m_active_streams |= StandardStreamFlags::eStdin;
-    }
-
-    m_state.fetch_or(std::to_underlying(IoStateFlags::eAttached), std::memory_order_acq_rel);
-    return {};
-}
-
-void IoRedirector::detach() noexcept
-{
-    constexpr std::uint8_t k_attached_bit = std::to_underlying(IoStateFlags::eAttached);
-    const std::uint8_t prev = m_state.fetch_and(static_cast<std::uint8_t>(~k_attached_bit), std::memory_order_acq_rel);
-    if ((prev & k_attached_bit) == 0u and m_active_streams == StandardStreamFlags::eNone) { return; }
-    const StandardStreamFlags active = std::exchange(m_active_streams, StandardStreamFlags::eNone);
-    m_backend_up->detach(active, m_stdin_mutex, m_callbacks, static_cast<IoStateFlags>(prev));
-    this->wake();
-}
-
-std::error_code IoRedirector::writeStdin(std::string_view utf8_bytes) noexcept
-{
-    if (utf8_bytes.empty()) { return {}; }
-    std::scoped_lock lock {m_stdin_mutex};
-    return m_backend_up->writeStdin(utf8_bytes);
-}
-
-bool IoRedirector::drainReadyIo() noexcept
-{
-    m_backend_up->resetWake();
-    m_state.fetch_and(static_cast<std::uint8_t>(~std::to_underlying(IoStateFlags::eWakePending)), std::memory_order_acq_rel);
-    bool processed = false;
-    while (true) {
-        const auto state = static_cast<IoStateFlags>(m_state.load(std::memory_order_acquire));
-        if (not m_backend_up->readReadyIo(m_callbacks, state)) { break; }
-        processed = true;
-    }
-    return processed;
-}
-
-bool IoRedirector::hasPendingIo() const noexcept
-{
-    const auto state = static_cast<IoStateFlags>(m_state.load(std::memory_order_acquire));
-    return m_backend_up->hasPendingIo(state);
-}
-
-bool IoRedirector::canWait() const noexcept
-{
-    const auto state = static_cast<IoStateFlags>(m_state.load(std::memory_order_acquire));
-    return not has_flags(state, IoStateFlags::eWakePending) and not m_backend_up->hasPendingIo(state);
-}
-
-std::error_code IoRedirector::waitUntil(clock_t::time_point deadline) noexcept
-{
-    constexpr std::uint8_t k_wake_bit = std::to_underlying(IoStateFlags::eWakePending);
-    m_backend_up->resetWake();
-    const std::uint8_t prev = m_state.fetch_and(static_cast<std::uint8_t>(~k_wake_bit), std::memory_order_acq_rel);
-    const auto state = static_cast<IoStateFlags>(prev & ~k_wake_bit);
-    if ((prev & k_wake_bit) != 0u or m_backend_up->hasPendingIo(state)) { return {}; }
-    const auto wait_result = m_backend_up->waitUntil(deadline, state);
-    if (not wait_result) { return wait_result.error(); }
-    if (*wait_result) {
-        m_backend_up->resetWake();
-        m_state.fetch_and(static_cast<std::uint8_t>(~k_wake_bit), std::memory_order_acq_rel);
-    }
-    return {};
-}
-
-void IoRedirector::wake() noexcept
-{
-    m_state.fetch_or(std::to_underlying(IoStateFlags::eWakePending), std::memory_order_acq_rel);
-    m_backend_up->signalWake();
-}
+#include "platform/IoRedirector.inl"
 
 std::error_code IoRedirector::Backend::attachOutput(std::size_t channel_index) noexcept
 {
@@ -347,7 +249,7 @@ void IoRedirector::Backend::detach(
 
     // Drain any remaining bytes buffered in the pipes now that write ends are closed.
     for (auto && [channel, spec] : std::views::zip(m_outputs, k_output_channel_specs)) {
-        while (this->readOutputPipe(channel, spec.m_stream, callbacks, mirror_original)) {}
+        while (this->readOutputPipe(channel, spec.m_stream_kind, callbacks, mirror_original)) {}
         channel.close();
     }
     close_fd(m_stdin.m_orig_fd);
@@ -365,7 +267,7 @@ bool IoRedirector::Backend::readReadyIo(const IoRedirectCallbacks & callbacks, I
     const bool mirror_original = has_flags(state, IoStateFlags::eMirrorOriginalStreams);
     bool processed = false;
     for (auto && [channel, spec] : std::views::zip(m_outputs, k_output_channel_specs)) {
-        if (this->readOutputPipe(channel, spec.m_stream, callbacks, mirror_original)) { processed = true; }
+        if (this->readOutputPipe(channel, spec.m_stream_kind, callbacks, mirror_original)) { processed = true; }
     }
     if (this->canForwardOriginalStdin(state) and this->readOriginalStdin(callbacks)) {
         processed = true;
@@ -385,7 +287,7 @@ bool IoRedirector::Backend::hasPendingIo(IoStateFlags state) const noexcept
 std::expected<bool, std::error_code> IoRedirector::Backend::waitUntil(clock_t::time_point deadline, IoStateFlags state) const noexcept
 {
     std::array<pollfd, k_max_poll_fds> poll_fds {};
-    const bool has_wake = m_wake_pipe.readFd() >= 0;
+    const bool has_wake = m_wake_pipe.getReadFd() >= 0;
     const nfds_t count = this->collectPollFds(poll_fds, has_wake, state);
     if (count == 0u) { return false; }
 
@@ -401,7 +303,7 @@ std::expected<bool, std::error_code> IoRedirector::Backend::waitUntil(clock_t::t
 }
 
 bool IoRedirector::Backend::readOutputPipe(
-    PosixOutputChannel & channel, StreamKind stream,
+    PosixOutputChannel & channel, StreamKind stream_kind,
     const IoRedirectCallbacks & callbacks, bool mirror_original) noexcept
 {
     if (channel.m_read_fd < 0 or channel.m_eof) { return false; }
@@ -409,7 +311,7 @@ bool IoRedirector::Backend::readOutputPipe(
     const ssize_t bytes_read = ::read(channel.m_read_fd, buffer.data(), buffer.size());
     if (bytes_read > 0) {
         const std::string_view chunk {buffer.data(), static_cast<std::size_t>(bytes_read)};
-        callbacks.emitOutput(stream, chunk);
+        callbacks.emitOutput(stream_kind, chunk);
         if (mirror_original) { (void)write_all_fd(channel.m_orig_fd, chunk); }
         return true;
     }
@@ -441,8 +343,8 @@ nfds_t IoRedirector::Backend::collectPollFds(
     std::span<pollfd, k_max_poll_fds> poll_fds, bool include_wake, IoStateFlags state) const noexcept
 {
     nfds_t count = 0;
-    if (include_wake and m_wake_pipe.readFd() >= 0) {
-        poll_fds[count++] = {.fd = m_wake_pipe.readFd(), .events = POLLIN, .revents = 0};
+    if (include_wake and m_wake_pipe.getReadFd() >= 0) {
+        poll_fds[count++] = {.fd = m_wake_pipe.getReadFd(), .events = POLLIN, .revents = 0};
     }
     for (const PosixOutputChannel & channel : m_outputs) {
         if (channel.m_read_fd >= 0 and not channel.m_eof) { poll_fds[count++] = {.fd = channel.m_read_fd, .events = POLLIN, .revents = 0}; }
