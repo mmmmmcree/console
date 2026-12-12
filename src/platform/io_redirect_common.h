@@ -9,7 +9,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <functional>
 #include <iostream>
 #include <string_view>
@@ -52,7 +51,7 @@ struct PendingLineBuffer
     bool append(std::string_view bytes) noexcept
     {
         if (bytes.size() > m_data.size() - m_length) { return false; }
-        if (not bytes.empty()) { std::memcpy(m_data.data() + m_length, bytes.data(), bytes.size()); }
+        if (not bytes.empty()) { bytes.copy(m_data.data() + m_length, bytes.size()); }
         m_length += bytes.size();
         return true;
     }

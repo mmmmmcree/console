@@ -15,7 +15,6 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <exception>
 #include <expected>
 #include <memory>
@@ -547,7 +546,7 @@ std::optional<std::string_view> InputSnapshot::copy(
         m_in_use_p = &in_use;
         data = storage.data();
     }
-    std::memcpy(data, input.data(), input.size());
+    input.copy(data, input.size());
     return std::string_view {data, input.size()};
 }
 
