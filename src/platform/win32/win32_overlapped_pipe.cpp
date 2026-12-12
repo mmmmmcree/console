@@ -3,7 +3,9 @@
 #include <console/error.h>
 
 #include <atomic>
-#include <cwchar>
+#include <format>
+#include <iterator>
+#include <new>
 #include <utility>
 
 namespace lcf::console::details {
@@ -48,8 +50,15 @@ std::expected<PipeHandlePair, std::error_code> create_overlapped_pipe_pair() noe
     static std::atomic<std::uint64_t> s_next_sequence {1u};
     const std::uint64_t sequence = s_next_sequence.fetch_add(1u, std::memory_order_relaxed);
     std::array<wchar_t, k_pipe_name_buffer_chars> pipe_name {};
-    std::swprintf(pipe_name.data(), pipe_name.size(), L"\\\\.\\pipe\\lcf_console_%lu_%llu",
-        static_cast<unsigned long>(GetCurrentProcessId()), static_cast<unsigned long long>(sequence));
+    try {
+        const auto result = std::format_to_n(pipe_name.data(), std::ssize(pipe_name) - 1,
+            LR"(\\.\pipe\lcf_console_{}_{})", GetCurrentProcessId(), sequence);
+        if (result.size >= std::ssize(pipe_name)) { return std::unexpected(make_error_code(errc::io_redirect_failed)); }
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(make_error_code(errc::allocation_failed));
+    } catch (...) {
+        return std::unexpected(make_error_code(errc::io_redirect_failed));
+    }
 
     UniqueHandle server_handle {CreateNamedPipeW(
         pipe_name.data(),
