@@ -1,7 +1,7 @@
 #include <console/Console.h>
 
 #include <log/log.h>
-#include <window/window.h>
+#include <window/Display.h>
 
 #include "backend/imgui_lcf_win.h"
 #include "backend/renderer.h"
@@ -95,7 +95,7 @@ struct WindowSurface
     void destroy()
     {
         m_renderer.reset();
-        if (m_window) { (void)m_window.destroy(); }
+        if (m_window) { m_window.destroy(); }
     }
 
     void feedEvent(const win::Event & ev) const
@@ -357,7 +357,7 @@ private:
                     if (not is_main) { return; }
                     if (payload.getKey() == win::KeyCode::eF11) {
                         const auto mode = m_main.m_window.isFullscreen() ? win::WindowMode::eWindowed : win::WindowMode::eBorderlessFullscreen;
-                        (void)m_main.m_window.setWindowMode(mode);
+                        m_main.m_window.setWindowMode(mode);
                     } else if (payload.getKey() == win::KeyCode::eGrave) {
                         ImGui::SetCurrentContext(m_main.m_renderer->getImGuiContext());
                         if (win::has_flags(payload.getMods(), win::KeyModFlags::eControl) or not ImGui::GetIO().WantTextInput) {
@@ -447,7 +447,7 @@ int main()
         .setLevel(log::Level::eTrace)
         .setDispatchMode(log::DispatchMode::eSync)
         .setConsoleOptions(log::ConsoleSinkOptions {}.setColorMode(log::ColorMode::eAlways));
-    (void)log::configure(log_options);
+    log::configure(log_options);
     log::LogGuard log_guard {};
 
     GuiSession session {};
