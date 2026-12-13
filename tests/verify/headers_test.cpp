@@ -104,6 +104,9 @@ TEST(PublicApi, ConceptsColorPaletteAndOptions)
     static_assert(std::is_aggregate_v<con::StyledRun>);
     static_assert(std::is_aggregate_v<con::StyledLine>);
     static_assert(std::is_aggregate_v<con::InputState>);
+    static_assert(std::is_aggregate_v<con::CompletionContext>);
+    static_assert(std::is_aggregate_v<con::CompletionCandidate>);
+    static_assert(std::is_aggregate_v<con::CompletionResult>);
     static_assert(std::is_aggregate_v<con::ConsoleSnapshot>);
     static_assert(std::is_aggregate_v<con::ReadBufferCapacity>);
     static_assert(con::xterm_color_to_rgb(196u) == con::Rgb {255u, 0u, 0u});
@@ -295,6 +298,8 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
     EXPECT_GT(visited, 0u);
     EXPECT_EQ(reversed_count, console.getSnapshot().getLineCount());
     EXPECT_EQ(console.copyInputState().getText(), "hello worl");
+    EXPECT_FALSE(console.setInputPrompt("plan> "));
+    EXPECT_EQ(console.copyInputState().getPrompt(), "plan> ");
     const std::string long_input(1024, 'x');
     console.setInputText(long_input);
     console.replaceInputRange(0u, 4u, "yyyy");
@@ -486,6 +491,109 @@ TEST(LineEditor, Utf8NavigationActionsHistoryAndRangeReplace)
     (void)bounded->submitLine("quiet");
     EXPECT_EQ(bounded->getSnapshot().getLineCount(), 3u);
     EXPECT_EQ(bounded->tryPopSubmittedLine(), "quiet");
+}
+
+TEST(ExtensionProtocols, CompletionHistoryPromptAndInterrupt)
+{
+    CountingWakeable output_wake {};
+    auto expected_console = con::make_console(
+        con::ConsoleOptions {}.setHistoryCapacity(8).setWakeTarget(con::WakeTargetKind::eOutput, output_wake));
+    ASSERT_TRUE(expected_console.has_value());
+    auto console = std::move(*expected_console);
+
+    // Seed history and verify both full visitation and early-stop visitation.
+    console.pushHistory("/help");
+    console.pushHistory("/log info hello");
+    console.pushHistory("/colors");
+    std::vector<std::string> all_history;
+    console.forEachHistory([&](std::string_view entry) { all_history.emplace_back(entry); });
+    ASSERT_EQ(all_history.size(), 3u);
+    EXPECT_EQ(all_history[0], "/help");
+    EXPECT_EQ(all_history[1], "/log info hello");
+    EXPECT_EQ(all_history[2], "/colors");
+
+    std::size_t visited_until_stop = 0u;
+    console.forEachHistory([&](std::string_view entry) {
+        ++visited_until_stop;
+        return entry != "/log info hello";
+    });
+    EXPECT_EQ(visited_until_stop, 2u);
+
+    // Completion provider reentrantly queries history + snapshot and returns inline hint + token candidates.
+    console.setCompletionProvider([&console](con::CompletionContext ctx) -> con::CompletionResult {
+        (void)console.getSnapshot();
+        con::CompletionResult result {};
+        const std::string_view prefix = ctx.getInput().substr(0u, ctx.getCursorByteOffset());
+        if (not prefix.empty() and ctx.getCursorByteOffset() == ctx.getInput().size()) {
+            std::string_view latest_match {};
+            console.forEachHistory([&](std::string_view entry) {
+                if (entry.size() > prefix.size() and entry.starts_with(prefix)) { latest_match = entry; }
+            });
+            if (not latest_match.empty()) { result.m_inline_hint.assign(latest_match.substr(prefix.size())); }
+        }
+        if (prefix == "/log w") {
+            result.m_candidates.push_back(con::CompletionCandidate {
+                .m_replace_begin = 5u,
+                .m_replace_end = 6u,
+                .m_insert_text = "warn",
+                .m_description = "Warning level",
+            });
+        }
+        return result;
+    });
+
+    console.setInputText("/log i");
+    const con::CompletionResult hint_result = console.queryCompletions();
+    EXPECT_EQ(hint_result.getInlineHint(), "nfo hello");
+    EXPECT_TRUE(hint_result.getCandidates().empty());
+
+    console.setInputText("/log w");
+    const con::CompletionResult cand_result = console.queryCompletions();
+    ASSERT_EQ(cand_result.getCandidates().size(), 1u);
+    const auto & cand = cand_result.getCandidates().front();
+    EXPECT_EQ(cand.getLabel(), "warn");
+    EXPECT_EQ(cand.getDescription(), "Warning level");
+    console.replaceInputRange(cand.getReplaceBegin(), cand.getReplaceEnd(), cand.getInsertText());
+    EXPECT_EQ(console.copyInputState().getText(), "/log warn");
+
+    // Dynamic prompt updates InputState, wakes output, and takes effect on echoed submissions.
+    const int wakes_before_prompt = output_wake.m_wakes.load();
+    EXPECT_FALSE(console.setInputPrompt("agy> "));
+    EXPECT_GT(output_wake.m_wakes.load(), wakes_before_prompt);
+    EXPECT_EQ(console.copyInputState().getPrompt(), "agy> ");
+    EXPECT_FALSE(console.submitLine("/help"));
+    con::ReadBuffer lines;
+    ASSERT_EQ(console.readLines(lines), true);
+    ASSERT_FALSE(lines.empty());
+    EXPECT_EQ(join_line_text(lines.back()), "agy> /help");
+
+    // Interrupt callback executes outside internal locks so callbacks can safely write to Console.
+    int interrupts = 0;
+    console.setInterruptCallback([&] {
+        ++interrupts;
+        console.writeLine(con::StreamKind::eSystem, "interrupted");
+    });
+    console.triggerInterrupt();
+    EXPECT_EQ(interrupts, 1);
+    ASSERT_EQ(console.readLines(lines), true);
+    EXPECT_EQ(join_line_text(lines.back()), "interrupted");
+
+    // Throwing providers and interrupt callbacks must never terminate.
+    console.setCompletionProvider([](con::CompletionContext) -> con::CompletionResult { throw 1; });
+    EXPECT_TRUE(console.queryCompletions().isEmpty());
+    console.setInterruptCallback([] { throw 1; });
+    console.triggerInterrupt();
+
+    // Prompt growth beyond fixed PMR budget reports errc::allocation_failed without throwing.
+    con::ConsoleOptions tight_options {};
+    tight_options.setMaxLines(8).setMaxRuns(16).setTextBufferBytes(256).setHistoryCapacity(4).setMaxInputBytes(64).setSubmittedQueueCapacity(4);
+    const auto req = con::storage_requirements_of<con::Console>(tight_options);
+    std::vector<std::byte> storage(req.getSizeBytes());
+    std::pmr::monotonic_buffer_resource mono {storage.data(), storage.size(), std::pmr::null_memory_resource()};
+    tight_options.setMemoryResource(mono);
+    auto tight_console = con::make_console(tight_options);
+    ASSERT_TRUE(tight_console.has_value());
+    EXPECT_EQ(tight_console->setInputPrompt(std::string(4096u, '>')), con::errc::allocation_failed);
 }
 
 TEST(IoPump, WaitAndWaitUntilWakeOnWakeAndStop)

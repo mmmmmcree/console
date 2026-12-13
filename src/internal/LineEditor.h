@@ -29,8 +29,10 @@ public:
     void applyAction(EditAction action) noexcept;
 
     [[nodiscard]] std::string_view getInputView() const noexcept { return m_input; }
+    [[nodiscard]] std::size_t getCursorByteOffset() const noexcept { return m_cursor; }
     [[nodiscard]] std::size_t getHistoryCount() const noexcept { return m_history.size(); }
-    [[nodiscard]] InputState copyState() const;
+    [[nodiscard]] std::optional<std::string_view> getHistoryEntry(std::size_t index) const noexcept { return m_history.at(index); }
+    [[nodiscard]] InputState copyState(std::string_view prompt) const;
 private:
     void assignInputText(std::string_view text) noexcept;
     void eraseRange(std::size_t first, std::size_t last) noexcept;

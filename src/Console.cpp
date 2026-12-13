@@ -38,7 +38,10 @@ struct ConsoleImpl
 {
     static constexpr std::size_t k_wake_target_count = 2u;
     using clock_t = Console::clock_t;
+    using completion_provider_t = Console::completion_provider_t;
+    using interrupt_callback_t = Console::interrupt_callback_t;
     using line_callback_t = Console::line_callback_t;
+    using history_visitor_fn_t = bool(*)(void *, std::string_view) noexcept;
 public:
     ConsoleImpl(std::pmr::memory_resource & resource, const ConsoleOptions & options);
     ConsoleImpl(const ConsoleImpl &) = delete;
@@ -78,8 +81,15 @@ public:
     void setInputText(std::string_view utf8_text) noexcept;
     void setInputCursor(std::size_t cursor_byte_offset) noexcept;
     void replaceInputRange(std::size_t begin_byte, std::size_t end_byte, std::string_view replacement) noexcept;
+    [[nodiscard]] std::error_code setInputPrompt(std::string_view utf8_prompt) noexcept;
+    void pushHistory(std::string_view utf8_line) noexcept;
+    void visitHistory(void * context_p, history_visitor_fn_t visitor_fn) const noexcept;
 
     void setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept;
+    void setCompletionProvider(completion_provider_t provider) noexcept;
+    [[nodiscard]] CompletionResult queryCompletions() const noexcept;
+    void setInterruptCallback(interrupt_callback_t callback) noexcept;
+    void triggerInterrupt() noexcept;
     void setLineCallback(line_callback_t callback) noexcept;
 
     [[nodiscard]] std::uint64_t getRevision() const noexcept { return m_revision.load(std::memory_order_acquire); }
@@ -105,10 +115,12 @@ private:
     AnsiStreamParser m_stdout_parser {};
     AnsiStreamParser m_stderr_parser {};
     std::pmr::string m_prompt;
-    std::pmr::vector<char> m_input_snapshot;
-    std::atomic_flag m_snapshot_in_use {};
+    mutable std::pmr::vector<char> m_input_snapshot;
+    mutable std::atomic_flag m_snapshot_in_use {};
     std::atomic<std::uint8_t> m_flags {std::to_underlying(config::k_default_console_flags)};
     std::array<AnyWakeableRef, k_wake_target_count> m_wake_targets {};
+    completion_provider_t m_completion_provider {};
+    interrupt_callback_t m_interrupt_callback {};
     line_callback_t m_line_callback {};
     IoRedirector m_redirector {m_flags};
     std::atomic<std::uint64_t> m_revision {0};
@@ -117,7 +129,8 @@ private:
 
 namespace {
 
-constexpr std::size_t k_prompt_storage_slack = 32u;
+constexpr std::size_t k_prompt_reserve_slack = 32u;
+constexpr std::size_t k_prompt_storage_slack = 64u;
 constexpr std::uint8_t k_prompt_color_index = 14u; // ANSI bright cyan
 constexpr std::uint8_t k_echo_color_index = 15u; // ANSI bright white
 constexpr std::size_t k_inline_input_bytes = 512u;
@@ -194,7 +207,14 @@ void Console::setInputText(std::string_view utf8_text) noexcept { this->getImpl(
 void Console::setInputCursor(std::size_t cursor_byte_offset) noexcept { this->getImpl().setInputCursor(cursor_byte_offset); }
 void Console::replaceInputRange(std::size_t begin_byte, std::size_t end_byte, std::string_view replacement) noexcept
 { this->getImpl().replaceInputRange(begin_byte, end_byte, replacement); }
+std::error_code Console::setInputPrompt(std::string_view utf8_prompt) noexcept { return this->getImpl().setInputPrompt(utf8_prompt); }
+void Console::pushHistory(std::string_view utf8_line) noexcept { this->getImpl().pushHistory(utf8_line); }
+void Console::visitHistory(void * context_p, history_visitor_fn_t visitor_fn) const noexcept { this->getImpl().visitHistory(context_p, visitor_fn); }
 void Console::setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept { this->getImpl().setWakeTarget(wake_target_kind, wake_target); }
+void Console::setCompletionProvider(completion_provider_t provider) noexcept { this->getImpl().setCompletionProvider(std::move(provider)); }
+CompletionResult Console::queryCompletions() const noexcept { return this->getImpl().queryCompletions(); }
+void Console::setInterruptCallback(interrupt_callback_t callback) noexcept { this->getImpl().setInterruptCallback(std::move(callback)); }
+void Console::triggerInterrupt() noexcept { this->getImpl().triggerInterrupt(); }
 void Console::setLineCallback(line_callback_t callback) noexcept { this->getImpl().setLineCallback(std::move(callback)); }
 std::uint64_t Console::getRevision() const noexcept { return this->getImpl().getRevision(); }
 ConsoleSnapshot Console::getSnapshot() const noexcept { return this->getImpl().getSnapshot(); }
@@ -244,14 +264,17 @@ ConsoleImpl::ConsoleImpl(std::pmr::memory_resource & resource, const ConsoleOpti
     m_buffer(resource, options.getReadBufferCapacity()),
     m_editor(resource, options.getMaxInputBytes(), options.getHistoryCapacity()),
     m_submitted(resource, options.getSubmittedQueueCapacity(), options.getMaxInputBytes()),
-    m_prompt(options.getInputPrompt(), std::addressof(resource)),
+    m_prompt(std::addressof(resource)),
     m_input_snapshot(snapshot_capacity(options), '\0', std::addressof(resource)),
     m_flags(std::to_underlying(options.getFlags())),
     m_wake_targets {
         options.getWakeTarget(WakeTargetKind::eOutput),
         options.getWakeTarget(WakeTargetKind::eInput),
     }
-{}
+{
+    m_prompt.reserve(options.getInputPrompt().size() + k_prompt_reserve_slack);
+    m_prompt.assign(options.getInputPrompt());
+}
 
 void ConsoleImpl::write(StreamKind stream_kind, std::string_view utf8_ansi, bool newline) noexcept
 {
@@ -383,12 +406,86 @@ void ConsoleImpl::replaceInputRange(std::size_t begin_byte, std::size_t end_byte
     m_editor.replaceRange(begin_byte, end_byte, replacement);
 }
 
+std::error_code ConsoleImpl::setInputPrompt(std::string_view utf8_prompt) noexcept
+{
+    {
+        std::scoped_lock lock {m_mutex};
+        try { m_prompt.assign(utf8_prompt); }
+        catch (...) { return make_error_code(errc::allocation_failed); }
+    }
+    this->notifyWakeTarget<WakeTargetKind::eOutput>();
+    return {};
+}
+
+void ConsoleImpl::pushHistory(std::string_view utf8_line) noexcept
+{
+    std::scoped_lock lock {m_mutex};
+    m_editor.pushHistory(utf8_line);
+}
+
+void ConsoleImpl::visitHistory(void * context_p, history_visitor_fn_t visitor_fn) const noexcept
+{
+    if (not visitor_fn) { return; }
+    std::shared_lock lock {m_mutex};
+    const std::size_t count = m_editor.getHistoryCount();
+    for (std::size_t i = 0u; i < count; ++i) {
+        const auto entry = m_editor.getHistoryEntry(i);
+        if (entry and not visitor_fn(context_p, *entry)) { break; }
+    }
+}
+
 void ConsoleImpl::setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept
 {
     const std::size_t index = std::to_underlying(wake_target_kind);
     assert(index < m_wake_targets.size());
     std::scoped_lock lock {m_callback_mutex};
     m_wake_targets[index] = wake_target;
+}
+
+void ConsoleImpl::setCompletionProvider(completion_provider_t provider) noexcept
+{
+    std::scoped_lock lock {m_callback_mutex};
+    m_completion_provider.swap(provider);
+}
+
+CompletionResult ConsoleImpl::queryCompletions() const noexcept
+{
+    completion_provider_t provider {};
+    try {
+        std::scoped_lock lock {m_callback_mutex};
+        provider = m_completion_provider;
+    } catch (...) { return {}; }
+    if (not provider) { return {}; }
+
+    InputSnapshot snapshot;
+    std::optional<std::string_view> current_input {};
+    std::size_t cursor = 0;
+    {
+        std::shared_lock lock {m_mutex};
+        current_input = snapshot.copy(m_editor.getInputView(), m_input_snapshot, m_snapshot_in_use);
+        cursor = m_editor.getCursorByteOffset();
+    }
+    if (not current_input) { return {}; }
+
+    try { return provider(CompletionContext {.m_input = *current_input, .m_cursor_byte_offset = cursor}); }
+    catch (...) { return {}; }
+}
+
+void ConsoleImpl::setInterruptCallback(interrupt_callback_t callback) noexcept
+{
+    std::scoped_lock lock {m_callback_mutex};
+    m_interrupt_callback.swap(callback);
+}
+
+void ConsoleImpl::triggerInterrupt() noexcept
+{
+    interrupt_callback_t callback {};
+    try {
+        std::scoped_lock lock {m_callback_mutex};
+        callback = m_interrupt_callback;
+    } catch (...) { return; }
+    if (not callback) { return; }
+    try { callback(); } catch (...) {}
 }
 
 void ConsoleImpl::setLineCallback(line_callback_t callback) noexcept
@@ -415,7 +512,7 @@ ConsoleSnapshot ConsoleImpl::getSnapshot() const noexcept
 InputState ConsoleImpl::copyInputState() const
 {
     std::shared_lock lock {m_mutex};
-    return m_editor.copyState();
+    return m_editor.copyState(m_prompt);
 }
 
 std::expected<bool, std::error_code> ConsoleImpl::readLines(ReadBuffer & target) const noexcept

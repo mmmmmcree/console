@@ -103,9 +103,10 @@ void LineEditor::applyAction(EditAction action) noexcept
     }
 }
 
-InputState LineEditor::copyState() const
+InputState LineEditor::copyState(std::string_view prompt) const
 {
     return InputState {
+        .m_prompt = std::string {prompt},
         .m_text = std::string {std::string_view {m_input}},
         .m_cursor_byte_offset = m_cursor,
         .m_history_index = m_history_index,

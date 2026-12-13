@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 LCF_CONSOLE_EXPORT
 namespace lcf::console {
@@ -94,14 +95,57 @@ struct StyledLine
 
 struct InputState
 {
+    [[nodiscard]] constexpr std::string_view getPrompt() const noexcept { return m_prompt; }
     [[nodiscard]] constexpr std::string_view getText() const noexcept { return m_text; }
     [[nodiscard]] constexpr std::size_t getCursorByteOffset() const noexcept { return m_cursor_byte_offset; }
     [[nodiscard]] constexpr std::optional<std::size_t> getHistoryIndex() const noexcept { return m_history_index; }
     [[nodiscard]] constexpr bool operator==(const InputState &) const noexcept = default;
 
+    std::string m_prompt {};
     std::string m_text {};
     std::size_t m_cursor_byte_offset = 0;
     std::optional<std::size_t> m_history_index {};
+};
+
+struct CompletionContext
+{
+    [[nodiscard]] constexpr std::string_view getInput() const noexcept { return m_input; }
+    [[nodiscard]] constexpr std::size_t getCursorByteOffset() const noexcept { return m_cursor_byte_offset; }
+    [[nodiscard]] constexpr bool operator==(const CompletionContext &) const noexcept = default;
+
+    std::string_view m_input {};
+    std::size_t m_cursor_byte_offset = 0;
+};
+
+struct CompletionCandidate
+{
+    [[nodiscard]] constexpr std::size_t getReplaceBegin() const noexcept { return m_replace_begin; }
+    [[nodiscard]] constexpr std::size_t getReplaceEnd() const noexcept { return m_replace_end; }
+    [[nodiscard]] constexpr std::string_view getInsertText() const noexcept { return m_insert_text; }
+    [[nodiscard]] constexpr std::string_view getLabel() const noexcept
+    {
+        if (m_label.empty()) { return m_insert_text; }
+        return m_label;
+    }
+    [[nodiscard]] constexpr std::string_view getDescription() const noexcept { return m_description; }
+    [[nodiscard]] constexpr bool operator==(const CompletionCandidate &) const noexcept = default;
+
+    std::size_t m_replace_begin = 0;
+    std::size_t m_replace_end = 0;
+    std::string m_insert_text {};
+    std::string m_label {};
+    std::string m_description {};
+};
+
+struct CompletionResult
+{
+    [[nodiscard]] constexpr std::string_view getInlineHint() const noexcept { return m_inline_hint; }
+    [[nodiscard]] constexpr std::span<const CompletionCandidate> getCandidates() const noexcept { return m_candidates; }
+    [[nodiscard]] constexpr bool isEmpty() const noexcept { return m_inline_hint.empty() and m_candidates.empty(); }
+    [[nodiscard]] constexpr bool operator==(const CompletionResult &) const noexcept = default;
+
+    std::string m_inline_hint {};
+    std::vector<CompletionCandidate> m_candidates {};
 };
 
 struct ConsoleSnapshot
