@@ -20,9 +20,9 @@ Zero-third-party-dependency C++23 headless console core library (`LCFConsole::co
 
 ```bash
 cmake --preset clang -DLCF_CONSOLE_USE_MODULES=ON
-cmake --build build/clang --config Debug
+cmake --build build/clang --config Debug --target console console_examples console_sandbox
 ```
 
 - `sandbox/sandbox.cpp` registers `console_sandbox` (smoke test / quick scratchpad, built by default).
-- `examples/cli/cli_main.cpp` registers `console_example_cli` (zero-dependency terminal CLI example, built by default).
-- `examples/imgui_host/imgui_host_main.cpp` registers `console_example_imgui_host` when `-DLCF_CONSOLE_EXAMPLE_IMGUI_HOST=ON` is set, demonstrating `lcf::console` + `lcf::win` + `lcf::log` + Dear ImGui (Direct3D 11 on Windows, Metal on macOS, OpenGL 3 + EGL via `dlopen` on Linux): `F11` toggles borderless fullscreen, `` ` `` / `Ctrl+`` ` `` toggles the in-window console overlay, and **Pop Out / Dock** moves the live console between the main window and a second OS window.
+- `examples/basic/basic_main.cpp` registers `console_example_basic` (zero-dependency headless console example demonstrating stream redirection, external I/O driving, ANSI SGR parsing, UTF-8 line editing, history snapshots, and interrupt hooks; built by default under `console_examples`).
+- For the multi-library GUI console application (`lcf::console` + `lcf::win` + `lcf::log` + Dear ImGui), see `lcf_cpp_libs/examples/console_app` in the workspace.
