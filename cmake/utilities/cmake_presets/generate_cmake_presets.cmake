@@ -2,10 +2,10 @@ cmake_minimum_required(VERSION 3.28)
 
 # Programmatic generator for CMakePresets.json driven by per-compiler descriptors.
 # Usage:
-#   cmake -P cmake/utilities/generate_presets.cmake
-#   cmake -DLCF_PRESETS_CHECK=ON -P cmake/utilities/generate_presets.cmake
+#   cmake -P cmake/utilities/cmake_presets/generate_cmake_presets.cmake
+#   cmake -DLCF_CMAKE_PRESETS_CHECK=ON -P cmake/utilities/cmake_presets/generate_cmake_presets.cmake
 
-get_filename_component(lib_root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+get_filename_component(lib_root "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 
 set(_lcf_default_generator "Ninja Multi-Config")
 set(_lcf_registered_compilers)
@@ -33,13 +33,13 @@ function(_lcf_make_host_condition host_system out_var)
     set(${out_var} "${_cond}" PARENT_SCOPE)
 endfunction()
 
-function(lcf_preset_compiler name)
+function(lcf_cmake_preset_compiler name)
     cmake_parse_arguments(ARG ""
         "DISPLAY_NAME;DESCRIPTION;GENERATOR;C_COMPILER;CXX_COMPILER;HOST_SYSTEM;ARCHITECTURE;ARCHITECTURE_STRATEGY;TOOLSET;TOOLSET_STRATEGY"
         "CONFIGURATIONS;CACHE_VARS"
         ${ARGN})
     if(NOT ARG_CXX_COMPILER)
-        message(FATAL_ERROR "lcf_preset_compiler(${name}): CXX_COMPILER is required")
+        message(FATAL_ERROR "lcf_cmake_preset_compiler(${name}): CXX_COMPILER is required")
     endif()
     if(NOT ARG_GENERATOR)
         set(ARG_GENERATOR "${_lcf_default_generator}")
@@ -57,10 +57,10 @@ function(lcf_preset_compiler name)
     endforeach()
 endfunction()
 
-file(GLOB _compiler_files "${CMAKE_CURRENT_LIST_DIR}/presets/compilers/*.cmake")
+file(GLOB _compiler_files "${CMAKE_CURRENT_LIST_DIR}/compilers/*.cmake")
 list(SORT _compiler_files)
 if(NOT _compiler_files)
-    message(FATAL_ERROR "No compiler preset definitions found under ${CMAKE_CURRENT_LIST_DIR}/presets/compilers/")
+    message(FATAL_ERROR "No compiler preset definitions found under ${CMAKE_CURRENT_LIST_DIR}/compilers/")
 endif()
 foreach(_compiler_file IN LISTS _compiler_files)
     include("${_compiler_file}")
@@ -263,14 +263,14 @@ endfunction()
 set(_output_file "${lib_root}/CMakePresets.json")
 _lcf_build_presets(_content)
 
-if(LCF_PRESETS_CHECK)
+if(LCF_CMAKE_PRESETS_CHECK)
     if(NOT EXISTS "${_output_file}")
-        message(FATAL_ERROR "${_output_file} does not exist. Run: cmake -P cmake/utilities/generate_presets.cmake")
+        message(FATAL_ERROR "${_output_file} does not exist. Run: cmake -P cmake/utilities/cmake_presets/generate_cmake_presets.cmake")
     endif()
     file(READ "${_output_file}" _existing)
     string(REPLACE "\r\n" "\n" _existing "${_existing}")
     if(NOT _existing STREQUAL _content)
-        message(FATAL_ERROR "${_output_file} is out of date. Run: cmake -P cmake/utilities/generate_presets.cmake")
+        message(FATAL_ERROR "${_output_file} is out of date. Run: cmake -P cmake/utilities/cmake_presets/generate_cmake_presets.cmake")
     endif()
     message(STATUS "${_output_file} is up to date.")
 else()

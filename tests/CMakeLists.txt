@@ -1,5 +1,5 @@
 include(options.cmake)
-include("${lib_root}/cmake/utilities/testing.cmake")
+include("${lib_root}/cmake/utilities/targets/test_target.cmake")
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/common")
 configure_file(common/library_under_test.h.in
     "${CMAKE_CURRENT_BINARY_DIR}/common/library_under_test.h" @ONLY)

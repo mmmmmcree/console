@@ -1,4 +1,4 @@
-lcf_preset_compiler(msvc
+lcf_cmake_preset_compiler(msvc
     DISPLAY_NAME "MSVC"
     DESCRIPTION "Visual C++ (cl, x64)"
     GENERATOR "Ninja Multi-Config"

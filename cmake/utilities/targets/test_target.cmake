@@ -1,5 +1,5 @@
 include_guard(GLOBAL)
-include("${CMAKE_CURRENT_LIST_DIR}/executable.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/executable_target.cmake")
 
 # Common compile settings for automated test programs, independent of library identity.
 function(lcf_test_target target)

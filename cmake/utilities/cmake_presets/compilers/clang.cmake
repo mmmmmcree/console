@@ -1,4 +1,4 @@
-lcf_preset_compiler(clang
+lcf_cmake_preset_compiler(clang
     DISPLAY_NAME "Clang"
     DESCRIPTION "LLVM Clang (clang++)"
     GENERATOR "Ninja Multi-Config"

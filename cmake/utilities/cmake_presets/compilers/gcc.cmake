@@ -1,4 +1,4 @@
-lcf_preset_compiler(gcc
+lcf_cmake_preset_compiler(gcc
     DISPLAY_NAME "GCC"
     DESCRIPTION "GNU Compiler Collection (g++)"
     GENERATOR "Ninja Multi-Config"

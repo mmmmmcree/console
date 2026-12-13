@@ -5,7 +5,7 @@ project(${lib_package} VERSION ${lib_version} LANGUAGES CXX)
 if(APPLE)
     enable_language(OBJCXX)
 endif()
-include(cmake/utilities/library.cmake)
+include(cmake/utilities/core/library.cmake)
 
 if(EXISTS "${lib_root}/cmake/project/configure.cmake")
     include(cmake/project/configure.cmake)
@@ -25,5 +25,5 @@ if(${lib_option_prefix}_BUILD_SANDBOX AND EXISTS "${lib_root}/sandbox/CMakeLists
 endif()
 
 if(${lib_option_prefix}_INSTALL)
-    include(cmake/utilities/install.cmake)
+    include(cmake/utilities/packaging/install.cmake)
 endif()

@@ -1,11 +1,11 @@
-include("${lib_root}/cmake/utilities/deps_manifest.cmake")
+include("${lib_root}/cmake/utilities/dependencies/deps_manifest.cmake")
 
 set(verify_target ${lib_target}_verify)
 
 lcf_deps_manifest_is_satisfied("${CMAKE_CURRENT_LIST_DIR}/deps.json" _verify_deps_ready)
 if(NOT _verify_deps_ready AND NOT ${lib_option_prefix}_IN_MAIN_BUILD)
     lcf_read_deps_packages("${CMAKE_CURRENT_LIST_DIR}/deps.json" _verify_packages)
-    include("${lib_root}/cmake/utilities/deferred_subbuild.cmake")
+    include("${lib_root}/cmake/utilities/dependencies/deferred_subbuild.cmake")
     lcf_defer_subbuild(
         TARGET ${verify_target}
         SUB_OPTIONS
