@@ -1,0 +1,31 @@
+{
+    "dependencies": {
+        "log": {
+            "package": "LCFLog",
+            "target": "LCFLog::log",
+            "git_repository": "https://github.com/mmmmmcree/log.git",
+            "git_tag": "6e99e3fd773983234eff9790f194d5e6a7b829b7",
+            "cmake_vars": {
+                "LCF_LOG_BUILD_TESTS": false,
+                "LCF_LOG_INSTALL": false,
+                "LCF_LOG_USE_MODULES": false
+            }
+        },
+        "window": {
+            "package": "LCFWindow",
+            "target": "LCFWindow::window",
+            "git_repository": "https://github.com/mmmmmcree/window.git",
+            "git_tag": "93314e7d37d2b353b70bd4a1e760456a43960dc6",
+            "cmake_vars": {
+                "LCF_WINDOW_BUILD_TESTS": false,
+                "LCF_WINDOW_INSTALL": false,
+                "LCF_WINDOW_USE_MODULES": false
+            }
+        },
+        "imgui": {
+            "git_repository": "https://github.com/ocornut/imgui.git",
+            "git_tag": "v1.91.9",
+            "git_shallow": true
+        }
+    }
+}

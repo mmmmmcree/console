@@ -15,7 +15,7 @@
 namespace con = lcf::console;
 namespace stdr = std::ranges;
 
-namespace lcf::console_sandbox {
+namespace lcf::console_example {
 
 namespace {
 
@@ -473,4 +473,4 @@ void draw_input_bar(
 
 } // namespace
 
-} // namespace lcf::console_sandbox
+} // namespace lcf::console_example

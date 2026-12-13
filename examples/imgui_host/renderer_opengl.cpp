@@ -12,7 +12,7 @@
 #include <string_view>
 #include <variant>
 
-namespace lcf::console_sandbox {
+namespace lcf::console_example {
 
 namespace {
 
@@ -364,4 +364,4 @@ std::unique_ptr<WindowRenderer> WindowRenderer::create(
     return renderer;
 }
 
-} // namespace lcf::console_sandbox
+} // namespace lcf::console_example

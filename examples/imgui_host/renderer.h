@@ -6,7 +6,7 @@
 
 #include <memory>
 
-namespace lcf::console_sandbox {
+namespace lcf::console_example {
 
 class WindowRenderer
 {
@@ -23,4 +23,4 @@ public:
     virtual void endFrame() = 0;
 };
 
-} // namespace lcf::console_sandbox
+} // namespace lcf::console_example

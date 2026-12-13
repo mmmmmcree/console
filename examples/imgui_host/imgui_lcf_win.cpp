@@ -9,7 +9,7 @@
 
 namespace win = lcf::win;
 
-namespace lcf::console_sandbox {
+namespace lcf::console_example {
 
 namespace {
 
@@ -268,4 +268,4 @@ void begin_imgui_window_frame(ImGuiContext * ctx, const win::WindowStateSnapshot
     io.DeltaTime = std::clamp(delta_seconds, 1.0f / 240.0f, 0.1f);
 }
 
-} // namespace lcf::console_sandbox
+} // namespace lcf::console_example

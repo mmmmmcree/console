@@ -8,7 +8,7 @@
 #include <optional>
 #include <string>
 
-namespace lcf::console_sandbox {
+namespace lcf::console_example {
 
 inline constexpr std::size_t k_input_buffer_bytes = 1024u;
 inline constexpr std::size_t k_filter_buffer_bytes = 128u;
@@ -39,4 +39,4 @@ private:
     std::uint64_t m_last_total_lines = 0;
 };
 
-} // namespace lcf::console_sandbox
+} // namespace lcf::console_example
