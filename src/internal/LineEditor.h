@@ -22,9 +22,11 @@ public:
 public:
     void feedText(std::string_view utf8_text) noexcept;
     void setText(std::string_view utf8_text) noexcept;
+    void setCursor(std::size_t cursor_byte_offset) noexcept;
+    void replaceRange(std::size_t begin_byte, std::size_t end_byte, std::string_view replacement) noexcept;
     void clear() noexcept;
     void pushHistory(std::string_view line) noexcept;
-    void feedKey(EditKey edit_key) noexcept;
+    void applyAction(EditAction action) noexcept;
 
     [[nodiscard]] std::string_view getInputView() const noexcept { return m_input; }
     [[nodiscard]] std::size_t getHistoryCount() const noexcept { return m_history.size(); }

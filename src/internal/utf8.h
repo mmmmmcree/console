@@ -47,6 +47,13 @@ struct Utf8Encoded
     return text.substr(0u, length);
 }
 
+[[nodiscard]] constexpr std::size_t clamp_utf8_index(std::string_view text, std::size_t pos) noexcept
+{
+    pos = std::min(pos, text.size());
+    while (pos > 0u and pos < text.size() and is_utf8_continuation(text[pos])) { --pos; }
+    return pos;
+}
+
 [[nodiscard]] constexpr std::size_t prev_utf8_index(std::string_view text, std::size_t pos) noexcept
 {
     pos = std::min(pos, text.size());
@@ -61,6 +68,27 @@ struct Utf8Encoded
     if (pos >= text.size()) { return text.size(); }
     ++pos;
     while (pos < text.size() and is_utf8_continuation(text[pos])) { ++pos; }
+    return pos;
+}
+
+[[nodiscard]] constexpr bool is_ascii_space(char ch) noexcept
+{
+    return ch == ' ' or ch == '\t' or ch == '\n' or ch == '\r';
+}
+
+[[nodiscard]] constexpr std::size_t prev_word_index(std::string_view text, std::size_t pos) noexcept
+{
+    pos = clamp_utf8_index(text, pos);
+    while (pos > 0u and is_ascii_space(text[pos - 1u])) { --pos; }
+    while (pos > 0u and not is_ascii_space(text[pos - 1u])) { pos = prev_utf8_index(text, pos); }
+    return pos;
+}
+
+[[nodiscard]] constexpr std::size_t next_word_index(std::string_view text, std::size_t pos) noexcept
+{
+    pos = clamp_utf8_index(text, pos);
+    while (pos < text.size() and is_ascii_space(text[pos])) { ++pos; }
+    while (pos < text.size() and not is_ascii_space(text[pos])) { pos = next_utf8_index(text, pos); }
     return pos;
 }
 

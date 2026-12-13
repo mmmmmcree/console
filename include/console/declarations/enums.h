@@ -77,19 +77,24 @@ enum class TextStyleFlags : std::uint8_t
 template <>
 inline constexpr bool is_enum_flags_v<TextStyleFlags> = true;
 
-enum class EditKey : std::uint8_t
+enum class EditAction : std::uint8_t
 {
-    eBackspace = 0,
-    eDelete,
-    eLeft,
-    eRight,
-    eHome,
-    eEnd,
-    eUp,
-    eDown,
-    eEnter,
-    eTab,
-    eEscape,
+    eCursorLeft = 0,
+    eCursorRight,
+    eWordLeft,
+    eWordRight,
+    eLineStart,
+    eLineEnd,
+    eDeleteBackChar,
+    eDeleteForwardChar,
+    eDeleteBackWord,
+    eDeleteToLineStart,
+    eDeleteToLineEnd,
+    eHistoryPrev,
+    eHistoryNext,
+    eInsertNewline,
+    eSubmit,
+    eClear,
 };
 
 } // namespace lcf::console

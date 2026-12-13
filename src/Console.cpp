@@ -38,7 +38,6 @@ struct ConsoleImpl
 {
     static constexpr std::size_t k_wake_target_count = 2u;
     using clock_t = Console::clock_t;
-    using completion_callback_t = Console::completion_callback_t;
     using line_callback_t = Console::line_callback_t;
 public:
     ConsoleImpl(std::pmr::memory_resource & resource, const ConsoleOptions & options);
@@ -75,11 +74,12 @@ public:
     [[nodiscard]] std::optional<std::string> tryPopSubmittedLine();
     [[nodiscard]] std::error_code writeStdinBytes(std::string_view utf8_bytes) noexcept { return m_redirector.writeStdin(utf8_bytes); }
     void feedText(std::string_view utf8_text) noexcept;
-    void feedKey(EditKey edit_key) noexcept;
+    void applyAction(EditAction action) noexcept;
     void setInputText(std::string_view utf8_text) noexcept;
+    void setInputCursor(std::size_t cursor_byte_offset) noexcept;
+    void replaceInputRange(std::size_t begin_byte, std::size_t end_byte, std::string_view replacement) noexcept;
 
     void setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept;
-    void setCompletionCallback(completion_callback_t callback) noexcept;
     void setLineCallback(line_callback_t callback) noexcept;
 
     [[nodiscard]] std::uint64_t getRevision() const noexcept { return m_revision.load(std::memory_order_acquire); }
@@ -94,7 +94,6 @@ private:
     void invokeLineCallback(std::string_view utf8_line) const noexcept;
     [[nodiscard]] std::error_code finishLineSubmission(std::string_view utf8_line) noexcept;
     void submitEditorLine() noexcept;
-    void completeEditorLine() noexcept;
 private:
     std::uint64_t m_instance_id = 0;
     std::pmr::memory_resource & m_resource;
@@ -110,7 +109,6 @@ private:
     std::atomic_flag m_snapshot_in_use {};
     std::atomic<std::uint8_t> m_flags {std::to_underlying(config::k_default_console_flags)};
     std::array<AnyWakeableRef, k_wake_target_count> m_wake_targets {};
-    completion_callback_t m_completion_callback {};
     line_callback_t m_line_callback {};
     IoRedirector m_redirector {m_flags};
     std::atomic<std::uint64_t> m_revision {0};
@@ -191,10 +189,12 @@ std::error_code Console::submitLine(std::string_view utf8_line) noexcept { retur
 std::optional<std::string> Console::tryPopSubmittedLine() { return this->getImpl().tryPopSubmittedLine(); }
 std::error_code Console::writeStdinBytes(std::string_view utf8_bytes) noexcept { return this->getImpl().writeStdinBytes(utf8_bytes); }
 void Console::feedText(std::string_view utf8_text) noexcept { this->getImpl().feedText(utf8_text); }
-void Console::feedKey(EditKey edit_key) noexcept { this->getImpl().feedKey(edit_key); }
+void Console::applyAction(EditAction action) noexcept { this->getImpl().applyAction(action); }
 void Console::setInputText(std::string_view utf8_text) noexcept { this->getImpl().setInputText(utf8_text); }
+void Console::setInputCursor(std::size_t cursor_byte_offset) noexcept { this->getImpl().setInputCursor(cursor_byte_offset); }
+void Console::replaceInputRange(std::size_t begin_byte, std::size_t end_byte, std::string_view replacement) noexcept
+{ this->getImpl().replaceInputRange(begin_byte, end_byte, replacement); }
 void Console::setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept { this->getImpl().setWakeTarget(wake_target_kind, wake_target); }
-void Console::setCompletionCallback(completion_callback_t callback) noexcept { this->getImpl().setCompletionCallback(std::move(callback)); }
 void Console::setLineCallback(line_callback_t callback) noexcept { this->getImpl().setLineCallback(std::move(callback)); }
 std::uint64_t Console::getRevision() const noexcept { return this->getImpl().getRevision(); }
 ConsoleSnapshot Console::getSnapshot() const noexcept { return this->getImpl().getSnapshot(); }
@@ -358,16 +358,11 @@ void ConsoleImpl::feedText(std::string_view utf8_text) noexcept
     m_editor.feedText(utf8_text);
 }
 
-void ConsoleImpl::feedKey(EditKey edit_key) noexcept
+void ConsoleImpl::applyAction(EditAction action) noexcept
 {
-    switch (edit_key) {
-        case EditKey::eEnter: { this->submitEditorLine(); } break;
-        case EditKey::eTab: { this->completeEditorLine(); } break;
-        default: {
-            std::scoped_lock lock {m_mutex};
-            m_editor.feedKey(edit_key);
-        } break;
-    }
+    if (action == EditAction::eSubmit) { this->submitEditorLine(); return; }
+    std::scoped_lock lock {m_mutex};
+    m_editor.applyAction(action);
 }
 
 void ConsoleImpl::setInputText(std::string_view utf8_text) noexcept
@@ -376,18 +371,24 @@ void ConsoleImpl::setInputText(std::string_view utf8_text) noexcept
     m_editor.setText(utf8_text);
 }
 
+void ConsoleImpl::setInputCursor(std::size_t cursor_byte_offset) noexcept
+{
+    std::scoped_lock lock {m_mutex};
+    m_editor.setCursor(cursor_byte_offset);
+}
+
+void ConsoleImpl::replaceInputRange(std::size_t begin_byte, std::size_t end_byte, std::string_view replacement) noexcept
+{
+    std::scoped_lock lock {m_mutex};
+    m_editor.replaceRange(begin_byte, end_byte, replacement);
+}
+
 void ConsoleImpl::setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept
 {
     const std::size_t index = std::to_underlying(wake_target_kind);
     assert(index < m_wake_targets.size());
     std::scoped_lock lock {m_callback_mutex};
     m_wake_targets[index] = wake_target;
-}
-
-void ConsoleImpl::setCompletionCallback(completion_callback_t callback) noexcept
-{
-    std::scoped_lock lock {m_callback_mutex};
-    m_completion_callback.swap(callback);
 }
 
 void ConsoleImpl::setLineCallback(line_callback_t callback) noexcept
@@ -494,37 +495,11 @@ void ConsoleImpl::submitEditorLine() noexcept
         std::scoped_lock lock {m_mutex};
         submitted = snapshot.copy(m_editor.getInputView(), m_input_snapshot, m_snapshot_in_use);
         if (not submitted) { return; }
-        m_editor.feedKey(EditKey::eEnter);
+        m_editor.applyAction(EditAction::eSubmit);
         m_submitted.push(*submitted);
         this->echoSubmittedLineUnlocked(*submitted);
     }
     (void)this->finishLineSubmission(*submitted);
-}
-
-void ConsoleImpl::completeEditorLine() noexcept
-{
-    completion_callback_t completer {};
-    try {
-        std::scoped_lock lock {m_callback_mutex};
-        completer = m_completion_callback;
-    } catch (...) { return; }
-    if (not completer) { return; }
-
-    InputSnapshot snapshot;
-    std::optional<std::string_view> current_input {};
-    {
-        std::shared_lock lock {m_mutex};
-        current_input = snapshot.copy(m_editor.getInputView(), m_input_snapshot, m_snapshot_in_use);
-    }
-    if (not current_input) { return; }
-
-    std::optional<std::string> completed {};
-    try { completed = completer(*current_input); }
-    catch (...) { return; }
-    if (not completed) { return; }
-
-    std::scoped_lock lock {m_mutex};
-    if (m_editor.getInputView() == *current_input) { m_editor.setText(*completed); }
 }
 
 namespace {

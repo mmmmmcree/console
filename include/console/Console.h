@@ -27,7 +27,6 @@ class Console
     friend LCF_CONSOLE_API std::expected<Console, std::error_code> make_console(const ConsoleOptions &) noexcept;
 public:
     using clock_t = std::chrono::steady_clock;
-    using completion_callback_t = std::function<std::optional<std::string>(std::string_view)>;
     using line_callback_t = std::function<void(std::string_view)>;
 public:
     LCF_CONSOLE_API ~Console() noexcept;
@@ -58,10 +57,11 @@ public:
     [[nodiscard]] LCF_CONSOLE_API std::optional<std::string> tryPopSubmittedLine();
     [[nodiscard]] LCF_CONSOLE_API std::error_code writeStdinBytes(std::string_view utf8_bytes) noexcept;
     LCF_CONSOLE_API void feedText(std::string_view utf8_text) noexcept;
-    LCF_CONSOLE_API void feedKey(EditKey edit_key) noexcept;
+    LCF_CONSOLE_API void applyAction(EditAction action) noexcept;
     LCF_CONSOLE_API void setInputText(std::string_view utf8_text) noexcept;
+    LCF_CONSOLE_API void setInputCursor(std::size_t cursor_byte_offset) noexcept;
+    LCF_CONSOLE_API void replaceInputRange(std::size_t begin_byte, std::size_t end_byte, std::string_view replacement) noexcept;
     LCF_CONSOLE_API void setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept;
-    LCF_CONSOLE_API void setCompletionCallback(completion_callback_t callback) noexcept;
     LCF_CONSOLE_API void setLineCallback(line_callback_t callback) noexcept;
     [[nodiscard]] LCF_CONSOLE_API std::uint64_t getRevision() const noexcept;
     [[nodiscard]] LCF_CONSOLE_API ConsoleSnapshot getSnapshot() const noexcept;

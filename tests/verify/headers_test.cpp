@@ -221,15 +221,13 @@ TEST(LineEditor, ThrowingCallbackCopiesDoNotTerminate)
         Callback() = default;
         Callback(Callback &&) = default;
         Callback(const Callback &) { throw 1; }
-        std::optional<std::string> operator()(std::string_view) const { return std::nullopt; }
+        void operator()(std::string_view) const {}
     };
     auto console = con::make_console();
     ASSERT_TRUE(console);
-    console->setCompletionCallback(Callback {});
     console->setLineCallback(Callback {});
     console->setInputText("input");
-    console->feedKey(con::EditKey::eTab);
-    console->feedKey(con::EditKey::eEnter);
+    console->applyAction(con::EditAction::eSubmit);
     EXPECT_EQ(console->tryPopSubmittedLine(), "input");
 }
 
@@ -242,11 +240,11 @@ TEST(LineEditor, ReentrantSubmissionPreservesLongInput)
     console->setLineCallback([&](std::string_view line) {
         if (line == inner) { return; }
         console->setInputText(inner);
-        console->feedKey(con::EditKey::eEnter);
+        console->applyAction(con::EditAction::eSubmit);
         EXPECT_EQ(line, outer);
     });
     console->setInputText(outer);
-    console->feedKey(con::EditKey::eEnter);
+    console->applyAction(con::EditAction::eSubmit);
     EXPECT_EQ(console->tryPopSubmittedLine(), outer);
     EXPECT_EQ(console->tryPopSubmittedLine(), inner);
 }
@@ -280,7 +278,7 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
     console.write(con::StreamKind::eStdout, "step 1\rstep 2\rstep 3\n");
     console.feedText("hello ");
     console.feedText("world");
-    console.feedKey(con::EditKey::eBackspace);
+    console.applyAction(con::EditAction::eDeleteBackChar);
     (void)console.submitLine("status");
     EXPECT_EQ(console.tryPopSubmittedLine(), "status");
     EXPECT_EQ(console.readLines(read_buffer), true);
@@ -299,10 +297,9 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
     EXPECT_EQ(console.copyInputState().getText(), "hello worl");
     const std::string long_input(1024, 'x');
     console.setInputText(long_input);
-    console.setCompletionCallback([](std::string_view) { return std::nullopt; });
-    console.feedKey(con::EditKey::eTab);
-    console.feedKey(con::EditKey::eEnter);
-    EXPECT_EQ(console.tryPopSubmittedLine(), long_input);
+    console.replaceInputRange(0u, 4u, "yyyy");
+    console.applyAction(con::EditAction::eSubmit);
+    EXPECT_EQ(console.tryPopSubmittedLine(), "yyyy" + std::string(1020, 'x'));
     EXPECT_EQ(counting.getAllocCount(), 0u);
 }
 
@@ -400,7 +397,7 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
     EXPECT_TRUE(runs[2].getStyle().getForeground().isDefault());
 }
 
-TEST(LineEditor, Utf8NavigationHistoryCompletionAndSubmittedQueue)
+TEST(LineEditor, Utf8NavigationActionsHistoryAndRangeReplace)
 {
     CountingWakeable input_wake {};
     auto expected_console = con::make_console(
@@ -408,27 +405,35 @@ TEST(LineEditor, Utf8NavigationHistoryCompletionAndSubmittedQueue)
     ASSERT_TRUE(expected_console.has_value());
     auto console = std::move(*expected_console);
 
-    console.setCompletionCallback([&console](std::string_view cur) -> std::optional<std::string> {
-        (void)console.getSnapshot(); // Must not deadlock: completion runs outside m_mutex.
-        if (cur == "/he") { return "/help"; }
-        return std::nullopt;
-    });
-
     console.feedText("a中😀b");
-    console.feedKey(con::EditKey::eLeft);
-    console.feedKey(con::EditKey::eBackspace);
+    console.applyAction(con::EditAction::eCursorLeft);
+    console.applyAction(con::EditAction::eDeleteBackChar);
     const con::InputState edited_state = console.copyInputState();
     EXPECT_EQ(edited_state.getText(), "a中b");
     EXPECT_EQ(edited_state.getCursorByteOffset(), 4u);
     EXPECT_FALSE(edited_state.getHistoryIndex().has_value());
 
-    console.feedKey(con::EditKey::eEnter);
+    console.applyAction(con::EditAction::eSubmit);
     EXPECT_EQ(console.copyInputState().getText(), "");
 
-    console.feedText("/he");
-    console.feedKey(con::EditKey::eTab);
-    EXPECT_EQ(console.copyInputState().getText(), "/help");
-    console.feedKey(con::EditKey::eEnter);
+    // Word navigation, range replacement, cursor clamping, and word/line deletion.
+    console.feedText("/log   war msg");
+    console.setInputCursor(8u); // inside "war"
+    console.replaceInputRange(7u, 10u, "warn");
+    EXPECT_EQ(console.copyInputState().getText(), "/log   warn msg");
+    EXPECT_EQ(console.copyInputState().getCursorByteOffset(), 11u);
+    console.applyAction(con::EditAction::eWordRight);
+    EXPECT_EQ(console.copyInputState().getCursorByteOffset(), 15u);
+    console.applyAction(con::EditAction::eDeleteBackWord);
+    EXPECT_EQ(console.copyInputState().getText(), "/log   warn ");
+    console.applyAction(con::EditAction::eWordLeft);
+    EXPECT_EQ(console.copyInputState().getCursorByteOffset(), 7u);
+    console.applyAction(con::EditAction::eDeleteToLineEnd);
+    EXPECT_EQ(console.copyInputState().getText(), "/log   ");
+    console.applyAction(con::EditAction::eInsertNewline);
+    EXPECT_EQ(console.copyInputState().getText(), "/log   \n");
+    console.setInputText("/help");
+    console.applyAction(con::EditAction::eSubmit);
     const auto snap = console.getSnapshot();
     EXPECT_EQ(snap.getHistoryCount(), 2u);
     EXPECT_EQ(input_wake.m_wakes.load(), 2);
@@ -438,18 +443,20 @@ TEST(LineEditor, Utf8NavigationHistoryCompletionAndSubmittedQueue)
     EXPECT_EQ(console.tryPopSubmittedLine(), "/help");
     EXPECT_EQ(console.tryPopSubmittedLine(), std::nullopt);
 
-    // Verify empty Enter submission still enqueues an empty line.
-    console.feedKey(con::EditKey::eEnter);
+    // Verify empty submission still enqueues an empty line.
+    console.applyAction(con::EditAction::eSubmit);
     EXPECT_EQ(console.tryPopSubmittedLine(), "");
 
     console.feedText("draft");
-    console.feedKey(con::EditKey::eUp);
+    console.applyAction(con::EditAction::eHistoryPrev);
     EXPECT_EQ(console.copyInputState().getText(), "/help");
-    console.feedKey(con::EditKey::eUp);
+    // Unchanged setInputText must not wipe history navigation index.
+    console.setInputText("/help");
+    console.applyAction(con::EditAction::eHistoryPrev);
     EXPECT_EQ(console.copyInputState().getText(), "a中b");
-    console.feedKey(con::EditKey::eDown);
+    console.applyAction(con::EditAction::eHistoryNext);
     EXPECT_EQ(console.copyInputState().getText(), "/help");
-    console.feedKey(con::EditKey::eDown);
+    console.applyAction(con::EditAction::eHistoryNext);
     EXPECT_EQ(console.copyInputState().getText(), "draft");
 
     // Verify UTF-8 boundary truncation and StringRing wraparound eviction + empty submission.

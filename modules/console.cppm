@@ -47,7 +47,7 @@ using lcf::console::ConsoleClearFlags;
 using lcf::console::WakeTargetKind;
 using lcf::console::ColorKind;
 using lcf::console::TextStyleFlags;
-using lcf::console::EditKey;
+using lcf::console::EditAction;
 
 using lcf::console::Rgb;
 using lcf::console::Color;

@@ -38,8 +38,28 @@ void LineEditor::feedText(std::string_view utf8_text) noexcept
 
 void LineEditor::setText(std::string_view utf8_text) noexcept
 {
-    this->assignInputText(utf8_text);
+    const std::string_view clipped = truncate_utf8(utf8_text, m_max_input_bytes);
+    if (m_input == clipped) { return; }
+    m_input.assign(clipped);
+    m_cursor = m_input.size();
     m_history_index.reset();
+}
+
+void LineEditor::setCursor(std::size_t cursor_byte_offset) noexcept
+{
+    m_cursor = clamp_utf8_index(m_input, cursor_byte_offset);
+}
+
+void LineEditor::replaceRange(std::size_t begin_byte, std::size_t end_byte, std::string_view replacement) noexcept
+{
+    const std::size_t begin = clamp_utf8_index(m_input, begin_byte);
+    const std::size_t end = clamp_utf8_index(m_input, std::max(begin, end_byte));
+    const std::size_t erased_length = end - begin;
+    const std::size_t available = m_max_input_bytes - (m_input.size() - erased_length);
+    const std::string_view clipped = truncate_utf8(replacement, available);
+    m_input.replace(begin, erased_length, clipped);
+    m_cursor = begin + clipped.size();
+    if (erased_length > 0u or not clipped.empty()) { m_history_index.reset(); }
 }
 
 void LineEditor::clear() noexcept
@@ -57,20 +77,26 @@ void LineEditor::pushHistory(std::string_view line) noexcept
     m_history.push(clipped);
 }
 
-void LineEditor::feedKey(EditKey edit_key) noexcept
+void LineEditor::applyAction(EditAction action) noexcept
 {
-    switch (edit_key) {
-        case EditKey::eBackspace: { this->eraseRange(prev_utf8_index(m_input, m_cursor), m_cursor); } break;
-        case EditKey::eDelete: { this->eraseRange(m_cursor, next_utf8_index(m_input, m_cursor)); } break;
-        case EditKey::eLeft: { m_cursor = prev_utf8_index(m_input, m_cursor); } break;
-        case EditKey::eRight: { m_cursor = next_utf8_index(m_input, m_cursor); } break;
-        case EditKey::eHome: { m_cursor = 0; } break;
-        case EditKey::eEnd: { m_cursor = m_input.size(); } break;
-        case EditKey::eUp: { this->selectPreviousHistoryEntry(); } break;
-        case EditKey::eDown: { this->selectNextHistoryEntry(); } break;
-        case EditKey::eEscape: { this->clear(); } break;
-        case EditKey::eTab: break;
-        case EditKey::eEnter: {
+    using enum EditAction;
+    switch (action) {
+        case eCursorLeft: { m_cursor = prev_utf8_index(m_input, m_cursor); } break;
+        case eCursorRight: { m_cursor = next_utf8_index(m_input, m_cursor); } break;
+        case eWordLeft: { m_cursor = prev_word_index(m_input, m_cursor); } break;
+        case eWordRight: { m_cursor = next_word_index(m_input, m_cursor); } break;
+        case eLineStart: { m_cursor = 0u; } break;
+        case eLineEnd: { m_cursor = m_input.size(); } break;
+        case eDeleteBackChar: { this->eraseRange(prev_utf8_index(m_input, m_cursor), m_cursor); } break;
+        case eDeleteForwardChar: { this->eraseRange(m_cursor, next_utf8_index(m_input, m_cursor)); } break;
+        case eDeleteBackWord: { this->eraseRange(prev_word_index(m_input, m_cursor), m_cursor); } break;
+        case eDeleteToLineStart: { this->eraseRange(0u, m_cursor); } break;
+        case eDeleteToLineEnd: { this->eraseRange(m_cursor, m_input.size()); } break;
+        case eHistoryPrev: { this->selectPreviousHistoryEntry(); } break;
+        case eHistoryNext: { this->selectNextHistoryEntry(); } break;
+        case eInsertNewline: { this->feedText("\n"); } break;
+        case eClear: { this->clear(); } break;
+        case eSubmit: {
             this->pushHistory(m_input);
             this->clear();
         } break;

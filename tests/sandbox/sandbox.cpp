@@ -33,10 +33,6 @@ namespace {
 
 namespace log = lcf::log;
 
-constexpr std::array<std::string_view, 9> k_commands {
-    "/help", "/log", "/cout", "/cerr", "/colors", "/progress", "/clear", "/quit", "/exit",
-};
-
 struct WakeSignal
 {
     void wake() noexcept
@@ -56,14 +52,6 @@ struct WakeSignal
 };
 
 static_assert(con::wakeable_c<WakeSignal>);
-
-[[nodiscard]] std::optional<std::string> complete_command(std::string_view prefix)
-{
-    if (prefix.empty() or prefix.front() != '/') { return std::nullopt; }
-    const auto it = stdr::find_if(k_commands, [prefix](std::string_view cmd) noexcept { return cmd.starts_with(prefix); });
-    if (it == k_commands.end()) { return std::nullopt; }
-    return std::string {*it};
-}
 
 [[nodiscard]] bool handle_cli_line(std::string_view line, std::atomic<bool> & running, win::Display * wake_display_p)
 {
@@ -183,7 +171,6 @@ public:
             return false;
         }
         m_console = std::move(*expected_console);
-        m_console.setCompletionCallback(&complete_command);
 
         win::WindowOptions main_options;
         main_options.setTitle("lcf::console + lcf::win + lcf::log Sandbox (~ Console / F11 Fullscreen)")

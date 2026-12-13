@@ -132,30 +132,23 @@ void draw_clipped_lines(const con::ReadBuffer & buffer)
     }
 }
 
-std::optional<con::EditKey> map_callback_key(const ImGuiInputTextCallbackData & data) noexcept
-{
-    switch (data.EventFlag) {
-        case ImGuiInputTextFlags_CallbackHistory: {
-            return (data.EventKey == ImGuiKey_UpArrow) ? con::EditKey::eUp : con::EditKey::eDown;
-        }
-        case ImGuiInputTextFlags_CallbackCompletion: { return con::EditKey::eTab; }
-        default: { return std::nullopt; }
-    }
-}
-
 int input_text_callback(ImGuiInputTextCallbackData * data)
 {
     auto * console_p = static_cast<con::Console *>(data->UserData);
     if (not console_p) { return 0; }
-    const std::optional<con::EditKey> key = map_callback_key(*data);
-    if (not key.has_value()) { return 0; }
-
-    console_p->setInputText(std::string_view {data->Buf, static_cast<std::size_t>(data->BufTextLen)});
-    console_p->feedKey(*key);
+    if (data->EventFlag == ImGuiInputTextFlags_CallbackEdit) {
+        console_p->setInputText(std::string_view {data->Buf, static_cast<std::size_t>(data->BufTextLen)});
+        console_p->setInputCursor(static_cast<std::size_t>(data->CursorPos));
+        return 0;
+    }
+    if (data->EventFlag != ImGuiInputTextFlags_CallbackHistory) { return 0; }
+    const con::EditAction action = (data->EventKey == ImGuiKey_UpArrow) ? con::EditAction::eHistoryPrev : con::EditAction::eHistoryNext;
+    console_p->applyAction(action);
     const con::InputState state = console_p->copyInputState();
     const std::string_view text = state.getText();
     data->DeleteChars(0, data->BufTextLen);
     data->InsertChars(0, text.data(), text.data() + text.size());
+    data->CursorPos = static_cast<int>(state.getCursorByteOffset());
     return 0;
 }
 
@@ -222,7 +215,7 @@ void draw_input_bar(con::Console & console, std::span<char> input_buffer, bool &
     ImGui::SetNextItemWidth(-send_button_width);
     constexpr ImGuiInputTextFlags k_input_flags =
         ImGuiInputTextFlags_EnterReturnsTrue |
-        ImGuiInputTextFlags_CallbackCompletion |
+        ImGuiInputTextFlags_CallbackEdit |
         ImGuiInputTextFlags_CallbackHistory;
     const bool submitted = ImGui::InputTextWithHint(
         "##cmd_input", "Type message or /help, /log, /colors, /progress, /clear, /quit...",
@@ -230,7 +223,8 @@ void draw_input_bar(con::Console & console, std::span<char> input_buffer, bool &
     ImGui::SameLine();
     const bool send_clicked = ImGui::Button("Send", ImVec2(-1.0f, 0.0f));
     if (submitted or send_clicked) {
-        (void)console.submitLine(std::string_view {input_buffer.data()});
+        console.setInputText(std::string_view {input_buffer.data()});
+        console.applyAction(con::EditAction::eSubmit);
         input_buffer[0] = '\0';
         focus_input_next = true;
     }
