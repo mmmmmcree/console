@@ -61,6 +61,7 @@ using lcf::console::StyledRun;
 using lcf::console::StyledLine;
 using lcf::console::InputState;
 using lcf::console::ConsoleSnapshot;
+using lcf::console::ReadBufferCapacity;
 using lcf::console::StorageRequirements;
 using lcf::console::storage_requirements_of;
 using lcf::console::operator+;

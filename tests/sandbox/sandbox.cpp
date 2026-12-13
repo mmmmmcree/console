@@ -60,10 +60,9 @@ static_assert(con::wakeable_c<WakeSignal>);
 [[nodiscard]] std::optional<std::string> complete_command(std::string_view prefix)
 {
     if (prefix.empty() or prefix.front() != '/') { return std::nullopt; }
-    for (const auto cmd : k_commands) {
-        if (cmd.starts_with(prefix)) { return std::string {cmd}; }
-    }
-    return std::nullopt;
+    const auto it = stdr::find_if(k_commands, [prefix](std::string_view cmd) noexcept { return cmd.starts_with(prefix); });
+    if (it == k_commands.end()) { return std::nullopt; }
+    return std::string {*it};
 }
 
 [[nodiscard]] bool handle_cli_line(std::string_view line, std::atomic<bool> & running, win::Display * wake_display_p)
@@ -155,7 +154,9 @@ struct WindowSurface
     surface.m_window = std::move(*expected_window);
     const auto snapshot = surface.m_window.getStateSnapshot();
     surface.m_renderer = lcf::console_sandbox::WindowRenderer::create(
-        surface.m_window.getNativeHandle(), snapshot.getPixelSize(), snapshot.getScale().getX());
+        surface.m_window.getNativeHandle(),
+        snapshot.getPixelSize(),
+        snapshot.getScale().getX());
     if (not surface.m_renderer) { surface.destroy(); }
     return surface;
 }
@@ -174,12 +175,8 @@ public:
 
         con::ConsoleOptions console_options;
         console_options.addRedirectStreams(con::StandardStreamFlags::eAll)
-            .addFlags(
-                con::ConsoleFlags::eEchoSubmittedInput |
-                con::ConsoleFlags::eMirrorOriginalStreams |
-                con::ConsoleFlags::eForwardOriginalStdin)
-            .setWakeTarget<con::WakeTargetKind::eOutput>(m_display)
-            .setWakeTarget<con::WakeTargetKind::eInput>(m_input_wake);
+            .setWakeTarget(con::WakeTargetKind::eOutput, m_display)
+            .setWakeTarget(con::WakeTargetKind::eInput, m_input_wake);
         auto expected_console = con::make_console(console_options);
         if (not expected_console) {
             log::error("make_console failed: {}", expected_console.error().message());
@@ -204,7 +201,7 @@ public:
         std::thread console_io_thread([this] {
             while (not m_console.isStopRequested()) {
                 m_console.drainReadyIo();
-                if (m_console.canWait()) { (void)m_console.waitUntil(); }
+                if (m_console.canWait()) { (void)m_console.wait(); }
             }
             m_console.drainReadyIo();
         });
@@ -267,11 +264,9 @@ private:
             const bool is_main = (ev.getWindowId() == m_main.m_window.getId());
             const bool is_det = m_detached.isValid() and (ev.getWindowId() == m_detached.m_window.getId());
             if (is_main) {
-                lcf::console_sandbox::feed_window_event_to_imgui(
-                    m_main.m_renderer->getImGuiContext(), ev, m_main.m_window.getStateSnapshot().getScale().getX());
+                lcf::console_sandbox::feed_window_event_to_imgui(m_main.m_renderer->getImGuiContext(), ev, m_main.m_window.getStateSnapshot().getScale().getX());
             } else if (is_det) {
-                lcf::console_sandbox::feed_window_event_to_imgui(
-                    m_detached.m_renderer->getImGuiContext(), ev, m_detached.m_window.getStateSnapshot().getScale().getX());
+                lcf::console_sandbox::feed_window_event_to_imgui(m_detached.m_renderer->getImGuiContext(), ev, m_detached.m_window.getStateSnapshot().getScale().getX());
             }
 
             std::visit([&](const auto & payload) {
@@ -377,7 +372,7 @@ int main(int argc, char ** argv)
 {
     namespace log = lcf::log;
 
-    const std::span<char * const> args {argv + 1, static_cast<std::size_t>(argc > 1 ? argc - 1 : 0)};
+    const std::span<char * const> args {argv + 1, static_cast<std::size_t>(std::max(argc - 1, 0))};
     const bool cli_mode = stdr::any_of(args, [](const char * a) noexcept { return std::string_view {a} == "--cli"; });
 
     log::LogOptions log_options;

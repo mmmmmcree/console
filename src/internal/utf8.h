@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace lcf::console::details {
@@ -22,7 +23,7 @@ constexpr char32_t k_unicode_max = 0x10FFFFu;
 
 struct Utf8Encoded
 {
-    [[nodiscard]] constexpr std::string_view view() const noexcept { return {m_bytes.data(), m_length}; }
+    [[nodiscard]] constexpr std::string_view view() const noexcept { return std::string_view {std::span {m_bytes}.first(m_length)}; }
     [[nodiscard]] constexpr bool isEmpty() const noexcept { return m_length == 0u; }
 
     std::array<char, 4> m_bytes {};

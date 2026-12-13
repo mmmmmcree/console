@@ -31,9 +31,9 @@ inline constexpr bool is_enum_flags_v<StandardStreamFlags> = true;
 enum class ConsoleFlags : std::uint8_t
 {
     eNone = 0x0u,
-    eMirrorOriginalStreams = 0x1u << 0,
-    eForwardOriginalStdin = 0x1u << 1,
-    eEchoSubmittedInput = 0x1u << 2,
+    eNoHostOutput = 0x1u << 0,
+    eNoHostInput = 0x1u << 1,
+    eNoInputEcho = 0x1u << 2,
 };
 
 template <>

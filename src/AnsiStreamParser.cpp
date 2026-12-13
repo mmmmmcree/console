@@ -10,6 +10,8 @@
 
 namespace lcf::console::details {
 
+namespace stdr = std::ranges;
+
 namespace {
 
 constexpr unsigned k_csi_param_max = 65535u;
@@ -81,10 +83,13 @@ void AnsiStreamParser::feed(std::string_view bytes, StreamKind stream_kind, Styl
     using enum AnsiMode;
     while (not bytes.empty()) {
         if (m_mode == eGround) {
-            std::size_t length = 0;
-            while (length < bytes.size() and static_cast<unsigned char>(bytes[length]) >= k_ascii_printable_min) { ++length; }
-            if (length > 0u) { buffer.appendText(bytes.substr(0, length), m_style, stream_kind); }
-            bytes.remove_prefix(length);
+            const auto control_it = stdr::find_if(bytes, [](char ch) noexcept {
+                return static_cast<unsigned char>(ch) < k_ascii_printable_min;
+            });
+            if (const std::string_view printable {bytes.begin(), control_it}; not printable.empty()) {
+                buffer.appendText(printable, m_style, stream_kind);
+                bytes.remove_prefix(printable.size());
+            }
             if (bytes.empty()) { break; }
         }
         const char ch = bytes.front();
@@ -98,14 +103,18 @@ void AnsiStreamParser::feed(std::string_view bytes, StreamKind stream_kind, Styl
             } break;
             case eEscape: {
                 if (ch == '[') { m_csi = {}; m_mode = eCsi; }
-                else { m_mode = ch == ']' ? eOsc : eGround; }
+                else if (ch == ']') { m_mode = eOsc; }
+                else { m_mode = eGround; }
             } break;
             case eCsi: { m_mode = consume_csi_byte(m_csi, ch, m_style, buffer); } break;
             case eOsc: {
                 if (ch == '\x07') { m_mode = eGround; }
                 else if (ch == '\x1B') { m_mode = eOscEscape; }
             } break;
-            case eOscEscape: { m_mode = ch == '\\' ? eGround : eOsc; } break;
+            case eOscEscape: {
+                if (ch == '\\') { m_mode = eGround; }
+                else { m_mode = eOsc; }
+            } break;
         }
     }
 }
@@ -136,7 +145,7 @@ AnsiMode consume_csi_byte(CsiAccumulator & csi, char ch, TextStyle & style, Styl
     switch (ch) {
         case 'm': {
             const auto count = std::min(csi.m_param_index + 1u, csi.m_params.size());
-            apply_sgr(style, {csi.m_params.data(), count});
+            apply_sgr(style, std::span {csi.m_params}.first(count));
         } break;
         case 'J': {
             if (erase_mode == k_csi_erase_screen or erase_mode == k_csi_erase_scrollback) { buffer.clear(); }

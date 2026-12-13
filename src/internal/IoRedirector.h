@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <string_view>
 #include <system_error>
 
@@ -31,12 +32,14 @@ public:
     [[nodiscard]] bool isAttached() const noexcept { return this->getAttachedStandardStreams() != StandardStreamFlags::eNone; }
     [[nodiscard]] std::error_code writeStdin(std::string_view utf8_bytes, bool append_newline = false) noexcept;
     bool drainReadyIo() noexcept;
-    [[nodiscard]] bool hasPendingIo() const noexcept;
     [[nodiscard]] bool canWait() const noexcept;
+    [[nodiscard]] std::error_code wait() noexcept;
     [[nodiscard]] std::error_code waitUntil(clock_t::time_point deadline) noexcept;
     void wake() noexcept;
 private:
     [[nodiscard]] ConsoleFlags getFlags() const noexcept { return static_cast<ConsoleFlags>(m_console_flags.load()); }
+    [[nodiscard]] bool hasPendingIo() const noexcept;
+    [[nodiscard]] std::error_code waitImpl(std::optional<clock_t::time_point> deadline) noexcept;
 private:
     IoRedirectCallbacks m_callbacks {};
     const std::atomic<std::uint8_t> & m_console_flags;

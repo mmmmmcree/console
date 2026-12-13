@@ -6,6 +6,9 @@
 
 namespace lcf::console::details {
 
+namespace stdr = std::ranges;
+namespace stdv = std::views;
+
 namespace {
 
 [[nodiscard]] constexpr std::size_t ring_index(std::size_t base, std::size_t offset, std::size_t capacity) noexcept
@@ -16,8 +19,8 @@ namespace {
 template <typename Slot>
 [[nodiscard]] auto ring_view(const std::pmr::vector<Slot> & ring, std::size_t first, std::size_t count) noexcept
 {
-    return std::views::iota(std::size_t {0u}, count) |
-        std::views::transform([&ring, first](std::size_t offset) noexcept -> const Slot & {
+    return stdv::iota(std::size_t {0u}, count) |
+        stdv::transform([&ring, first](std::size_t offset) noexcept -> const Slot & {
             return ring[ring_index(first, offset, ring.size())];
         });
 }
@@ -73,21 +76,6 @@ void StyledLineBuffer::copySnapshot(SnapshotBuffers buffers) const
             .m_runs = line_runs,
         });
     }
-}
-
-std::optional<std::string> StyledLineBuffer::copyLineText(std::size_t index) const
-{
-    if (index >= m_line_count) { return std::nullopt; }
-    const LineSlot & slot = m_line_ring[ring_index(m_line_head, index, m_line_ring.size())];
-    const auto runs = ring_view(m_run_ring, slot.m_first_run, slot.m_run_count);
-    const std::size_t total_length = std::ranges::fold_left(runs, std::size_t {0u},
-        [](std::size_t acc, const RunSlot & run_slot) noexcept { return acc + run_slot.m_text_length; });
-    std::string out;
-    out.reserve(total_length);
-    for (const RunSlot & run_slot : runs) {
-        out.append(m_text_ring.data() + run_slot.m_text_offset, run_slot.m_text_length);
-    }
-    return out;
 }
 
 void StyledLineBuffer::resetCursors() noexcept
@@ -160,9 +148,9 @@ std::optional<StyledLineBuffer::TextSpanAllocation> StyledLineBuffer::reserveTex
     const std::size_t text_capacity = m_text_ring.size();
     if (length == 0u or length > text_capacity) { return std::nullopt; }
     while (true) {
-        const bool wraps = m_text_tail + length > text_capacity;
-        const std::size_t offset = wraps ? 0u : m_text_tail;
-        const std::size_t gap = wraps ? (text_capacity - m_text_tail) : 0u;
+        const auto wraps = static_cast<std::size_t>(m_text_tail + length > text_capacity);
+        const std::size_t offset = (1u - wraps) * m_text_tail;
+        const std::size_t gap = wraps * (text_capacity - m_text_tail);
         const std::size_t needed = gap + length;
         if (m_text_used + needed <= text_capacity) {
             m_text_tail = (offset + length) % text_capacity;
@@ -192,7 +180,7 @@ bool StyledLineBuffer::tryExtendTrailingRun(LineSlot & active, std::string_view 
     if (last_run.m_style != style or run_end != m_text_tail or m_text_tail + chunk.size() > text_capacity) { return false; }
     while (m_text_used + chunk.size() > text_capacity and m_line_count > 1u) { this->evictOldestLine(); }
     if (m_text_used + chunk.size() > text_capacity) { return false; }
-    chunk.copy(m_text_ring.data() + m_text_tail, chunk.size());
+    stdr::copy(chunk, std::span {m_text_ring}.subspan(m_text_tail, chunk.size()).begin());
     m_text_tail = ring_index(m_text_tail, chunk.size(), text_capacity);
     m_text_used += chunk.size();
     const auto delta = static_cast<std::uint32_t>(chunk.size());
@@ -219,7 +207,7 @@ void StyledLineBuffer::appendChunk(std::string_view chunk, TextStyle style, Stre
     this->ensureRunCapacity();
     const std::optional<TextSpanAllocation> span = this->reserveTextSpan(chunk.size());
     if (not span.has_value()) { return; }
-    chunk.copy(m_text_ring.data() + span->m_offset, chunk.size());
+    stdr::copy(chunk, std::span {m_text_ring}.subspan(span->m_offset, chunk.size()).begin());
     const std::size_t run_index = ring_index(m_run_head, m_run_count, m_run_ring.size());
     m_run_ring[run_index] = RunSlot {
         .m_text_offset = span->m_offset,
@@ -235,9 +223,9 @@ void StyledLineBuffer::appendChunk(std::string_view chunk, TextStyle style, Stre
 std::string_view StyledLineBuffer::copyRunText(const RunSlot & run_slot, std::pmr::vector<char> & text_out) const
 {
     if (run_slot.m_text_length == 0u) { return {}; }
-    const char * first = m_text_ring.data() + run_slot.m_text_offset;
-    const auto inserted = text_out.insert(text_out.end(), first, first + run_slot.m_text_length);
-    return {std::to_address(inserted), run_slot.m_text_length};
+    const auto text = std::span {m_text_ring}.subspan(run_slot.m_text_offset, run_slot.m_text_length);
+    const auto inserted = text_out.insert_range(text_out.end(), text);
+    return {std::to_address(inserted), text.size()};
 }
 
 std::span<const StyledRun> StyledLineBuffer::copyLineRuns(const LineSlot & slot, SnapshotBuffers & buffers) const
@@ -248,7 +236,7 @@ std::span<const StyledRun> StyledLineBuffer::copyLineRuns(const LineSlot & slot,
         buffers.m_runs.push_back(StyledRun {.m_text = text_sv, .m_style = run_slot.m_style});
     }
     if (slot.m_run_count == 0u) { return {}; }
-    return {buffers.m_runs.data() + first_run, slot.m_run_count};
+    return std::span<const StyledRun> {buffers.m_runs}.subspan(first_run, slot.m_run_count);
 }
 
 } // namespace lcf::console::details

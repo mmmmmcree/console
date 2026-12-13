@@ -113,7 +113,6 @@ struct ConsoleSnapshot
     [[nodiscard]] constexpr std::size_t getPendingSubmittedLineCount() const noexcept { return m_pending_submitted_line_count; }
     [[nodiscard]] constexpr StandardStreamFlags getAttachedStandardStreams() const noexcept { return m_attached_streams; }
     [[nodiscard]] constexpr ConsoleFlags getFlags() const noexcept { return m_flags; }
-    [[nodiscard]] constexpr bool hasAttachedStandardStreams() const noexcept { return m_attached_streams != StandardStreamFlags::eNone; }
     [[nodiscard]] constexpr bool isStopRequested() const noexcept { return m_stop_requested; }
     [[nodiscard]] constexpr bool operator==(const ConsoleSnapshot &) const noexcept = default;
 
@@ -125,6 +124,18 @@ struct ConsoleSnapshot
     StandardStreamFlags m_attached_streams = StandardStreamFlags::eNone;
     ConsoleFlags m_flags = ConsoleFlags::eNone;
     bool m_stop_requested = false;
+};
+
+struct ReadBufferCapacity
+{
+    [[nodiscard]] constexpr std::size_t getMaxLines() const noexcept { return m_max_lines; }
+    [[nodiscard]] constexpr std::size_t getMaxRuns() const noexcept { return m_max_runs; }
+    [[nodiscard]] constexpr std::size_t getTextBufferBytes() const noexcept { return m_text_buffer_bytes; }
+    [[nodiscard]] constexpr bool operator==(const ReadBufferCapacity &) const noexcept = default;
+
+    std::size_t m_max_lines = 0;
+    std::size_t m_max_runs = 0;
+    std::size_t m_text_buffer_bytes = 0;
 };
 
 struct StorageRequirements

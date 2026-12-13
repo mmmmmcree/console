@@ -3,6 +3,7 @@
 #include <console/config/defaults.h>
 #include <console/config/macros.h>
 #include <console/declarations/enums.h>
+#include <console/declarations/structs.h>
 #include <console/utils/AnyWakeableRef.h>
 
 #include <array>
@@ -45,25 +46,25 @@ public:
         m_wake_targets[index] = wake_target;
         return *this;
     }
-    template <WakeTargetKind wake_target_kind>
-    constexpr Self & setWakeTarget(AnyWakeableRef wake_target) noexcept
-    {
-        std::get<std::to_underlying(wake_target_kind)>(m_wake_targets) = wake_target;
-        return *this;
-    }
     constexpr Self & setMemoryResource(std::pmr::memory_resource & resource) noexcept { m_memory_resource_p = std::addressof(resource); return *this; }
 public:
     [[nodiscard]] constexpr std::size_t getMaxLines() const noexcept { return m_max_lines; }
     [[nodiscard]] constexpr std::size_t getTextBufferBytes() const noexcept { return m_text_buffer_bytes; }
     [[nodiscard]] constexpr std::size_t getMaxRuns() const noexcept { return m_max_runs; }
+    [[nodiscard]] constexpr ReadBufferCapacity getReadBufferCapacity() const noexcept
+    {
+        return {
+            .m_max_lines = m_max_lines,
+            .m_max_runs = m_max_runs,
+            .m_text_buffer_bytes = m_text_buffer_bytes,
+        };
+    }
     [[nodiscard]] constexpr std::size_t getHistoryCapacity() const noexcept { return m_history_capacity; }
     [[nodiscard]] constexpr std::size_t getMaxInputBytes() const noexcept { return m_max_input_bytes; }
     [[nodiscard]] constexpr std::size_t getSubmittedQueueCapacity() const noexcept { return m_submitted_queue_capacity; }
     [[nodiscard]] constexpr std::string_view getInputPrompt() const noexcept { return m_input_prompt; }
     [[nodiscard]] constexpr StandardStreamFlags getRedirectStreams() const noexcept { return m_redirect_stream_flags; }
     [[nodiscard]] constexpr ConsoleFlags getFlags() const noexcept { return m_flags; }
-    template <WakeTargetKind wake_target_kind>
-    [[nodiscard]] constexpr AnyWakeableRef getWakeTarget() const noexcept { return std::get<std::to_underlying(wake_target_kind)>(m_wake_targets); }
     [[nodiscard]] constexpr AnyWakeableRef getWakeTarget(WakeTargetKind wake_target_kind) const noexcept
     {
         const std::size_t index = std::to_underlying(wake_target_kind);

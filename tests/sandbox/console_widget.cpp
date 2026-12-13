@@ -13,6 +13,7 @@
 #include <utility>
 
 namespace con = lcf::console;
+namespace stdr = std::ranges;
 
 namespace lcf::console_sandbox {
 
@@ -37,7 +38,7 @@ ConsoleWidgetActions ConsoleWidget::draw(con::Console & console, bool is_detache
     ImGui::Separator();
 
     // Lock-free read-only buffer; skips internal lock completely when revision is unchanged.
-    (void)m_read_buffer.sync(console);
+    (void)console.readLines(m_read_buffer);
     draw_output_region(m_read_buffer, std::string_view {m_filter_buffer.data()}, m_auto_scroll, m_last_total_lines);
     ImGui::Separator();
 
@@ -56,7 +57,7 @@ constexpr ImVec4 k_prompt_color {0.38f, 0.84f, 0.84f, 1.0f};
 
 constexpr char ascii_to_lower(char ch) noexcept
 {
-    return (ch >= 'A' and ch <= 'Z') ? static_cast<char>(ch + ('a' - 'A')) : ch;
+    return static_cast<char>(ch + static_cast<int>(ch >= 'A' and ch <= 'Z') * ('a' - 'A'));
 }
 
 constexpr con::Rgb stream_fallback_rgb(con::StreamKind stream_kind) noexcept
@@ -83,7 +84,7 @@ ImVec4 resolve_run_color(const con::StyledRun & run, con::StreamKind stream_kind
 
 bool contains_case_insensitive(std::string_view haystack, std::string_view needle) noexcept
 {
-    return std::ranges::contains_subrange(haystack, needle, {}, ascii_to_lower, ascii_to_lower);
+    return stdr::contains_subrange(haystack, needle, {}, ascii_to_lower, ascii_to_lower);
 }
 
 void draw_styled_run(const con::StyledRun & run, con::StreamKind stream_kind)
@@ -162,12 +163,12 @@ void draw_toolbar(
     con::Console & console, const con::ConsoleSnapshot & snapshot, bool is_detached,
     bool & auto_scroll, std::span<char> filter_buffer, ConsoleWidgetActions & actions)
 {
-    if (ImGui::Button("Clear")) { console.clear(); }
+    if (ImGui::Button("Clear")) { console.clear(con::ConsoleClearFlags::eOutput); }
     ImGui::SameLine();
-    bool mirror = con::has_flags(snapshot.getFlags(), con::ConsoleFlags::eMirrorOriginalStreams);
-    if (ImGui::Checkbox("Mirror Terminal", &mirror)) {
-        if (mirror) { console.addFlags(con::ConsoleFlags::eMirrorOriginalStreams); }
-        else { console.removeFlags(con::ConsoleFlags::eMirrorOriginalStreams); }
+    bool mirror_host = not con::has_flags(snapshot.getFlags(), con::ConsoleFlags::eNoHostOutput);
+    if (ImGui::Checkbox("Mirror Terminal", &mirror_host)) {
+        if (mirror_host) { console.removeFlags(con::ConsoleFlags::eNoHostOutput); }
+        else { console.addFlags(con::ConsoleFlags::eNoHostOutput); }
     }
     ImGui::SameLine();
     ImGui::Checkbox("Auto-scroll", &auto_scroll);

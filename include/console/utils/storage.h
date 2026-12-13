@@ -24,18 +24,23 @@ requires std::is_object_v<Value> and (not std::same_as<std::remove_cv_t<Value>, 
 [[nodiscard]] constexpr StorageRequirements storage_requirements_of(std::size_t count = 1) noexcept
 {
     if (not count) { return {}; }
-    return {count > SIZE_MAX / sizeof(Value) ? SIZE_MAX : sizeof(Value) * count, alignof(Value)};
+    if (count > SIZE_MAX / sizeof(Value)) { return {SIZE_MAX, alignof(Value)}; }
+    return {sizeof(Value) * count, alignof(Value)};
 }
 
 template <typename Target>
-requires std::same_as<Target, Console> or std::same_as<Target, ReadBuffer>
+requires std::same_as<Target, Console>
 [[nodiscard]] StorageRequirements storage_requirements_of(const ConsoleOptions & options) noexcept;
+
+template <typename Target>
+requires std::same_as<Target, ReadBuffer>
+[[nodiscard]] StorageRequirements storage_requirements_of(ReadBufferCapacity capacity) noexcept;
 
 template <>
 [[nodiscard]] LCF_CONSOLE_API StorageRequirements storage_requirements_of<Console>(const ConsoleOptions & options) noexcept;
 
 template <>
-[[nodiscard]] LCF_CONSOLE_API StorageRequirements storage_requirements_of<ReadBuffer>(const ConsoleOptions & options) noexcept;
+[[nodiscard]] LCF_CONSOLE_API StorageRequirements storage_requirements_of<ReadBuffer>(ReadBufferCapacity capacity) noexcept;
 
 namespace details {
 

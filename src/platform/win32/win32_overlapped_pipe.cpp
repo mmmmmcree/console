@@ -6,6 +6,7 @@
 #include <format>
 #include <iterator>
 #include <new>
+#include <span>
 #include <utility>
 
 namespace lcf::console::details {
@@ -51,7 +52,7 @@ std::expected<PipeHandlePair, std::error_code> create_overlapped_pipe_pair() noe
     const std::uint64_t sequence = s_next_sequence.fetch_add(1u, std::memory_order_relaxed);
     std::array<wchar_t, k_pipe_name_buffer_chars> pipe_name {};
     try {
-        const auto result = std::format_to_n(pipe_name.data(), std::ssize(pipe_name) - 1,
+        const auto result = std::format_to_n(pipe_name.begin(), std::ssize(pipe_name) - 1,
             LR"(\\.\pipe\lcf_console_{}_{})", GetCurrentProcessId(), sequence);
         if (result.size >= std::ssize(pipe_name)) { return std::unexpected(make_error_code(errc::io_redirect_failed)); }
     } catch (const std::bad_alloc &) {
@@ -146,7 +147,7 @@ std::optional<std::string_view> OverlappedPipeReader::tryRead() noexcept
     if (m_state == OverlappedPipeState::eIdle) { this->arm(); }
     switch (m_state) {
         case OverlappedPipeState::eImmediate: {
-            const std::string_view chunk {m_buffer.data(), m_immediate_bytes};
+            const std::string_view chunk {std::span {m_buffer}.first(m_immediate_bytes)};
             m_immediate_bytes = 0;
             m_state = OverlappedPipeState::eIdle;
             return chunk;
@@ -167,7 +168,7 @@ std::optional<std::string_view> OverlappedPipeReader::completePendingRead() noex
     }
     if (bytes_read == 0u) { m_state = OverlappedPipeState::eEof; return std::nullopt; }
     m_state = OverlappedPipeState::eIdle;
-    return std::string_view {m_buffer.data(), bytes_read};
+    return std::string_view {std::span {m_buffer}.first(bytes_read)};
 }
 
 void OverlappedPipeReader::cancelAndClose() noexcept

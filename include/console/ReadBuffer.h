@@ -1,5 +1,4 @@
 #pragma once
-
 #include <console/config/macros.h>
 #include <console/declarations/structs.h>
 #include <console/export.h>
@@ -9,27 +8,28 @@
 #include <memory>
 #include <memory_resource>
 #include <span>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 LCF_CONSOLE_EXPORT
 namespace lcf::console {
 
-class ConsoleOptions;
-class Console;
 namespace details { struct ConsoleImpl; }
 
 // Caller-owned read-only snapshot buffer of styled console lines.
-// Call sync(console) to refresh; no lock is held after sync() returns.
+// Pass to Console::readLines(buffer) to refresh; no lock is held after readLines() returns.
 class ReadBuffer
 {
+    friend struct details::ConsoleImpl;
 public:
     using value_type = StyledLine;
     using const_iterator = const StyledLine *;
     using iterator = const_iterator;
 public:
     ~ReadBuffer() noexcept = default;
-    explicit ReadBuffer(std::pmr::memory_resource & resource = *std::pmr::get_default_resource()) noexcept :
+    ReadBuffer() noexcept : ReadBuffer(*std::pmr::get_default_resource()) {}
+    explicit ReadBuffer(std::pmr::memory_resource & resource) noexcept :
         m_resource_p(std::addressof(resource)),
         m_text(m_resource_p),
         m_runs(m_resource_p),
@@ -46,8 +46,7 @@ public:
         m_lines(std::move(other.m_lines)) {}
     LCF_CONSOLE_API ReadBuffer & operator=(ReadBuffer && other) noexcept;
 public:
-    LCF_CONSOLE_API void reserve(const ConsoleOptions & options);
-    [[nodiscard]] LCF_CONSOLE_API bool sync(const Console & console);
+    [[nodiscard]] LCF_CONSOLE_API std::error_code reserve(ReadBufferCapacity capacity) noexcept;
     void clear() noexcept
     {
         m_source_id = 0u;
@@ -73,7 +72,6 @@ public:
     [[nodiscard]] const_iterator cbegin() const noexcept { return this->begin(); }
     [[nodiscard]] const_iterator cend() const noexcept { return this->end(); }
 private:
-    friend struct details::ConsoleImpl;
     std::pmr::memory_resource * m_resource_p = std::pmr::get_default_resource();
     std::uint64_t m_source_id = 0;
     std::uint64_t m_revision = 0;

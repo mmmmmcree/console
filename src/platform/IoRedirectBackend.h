@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <expected>
 #include <mutex>
+#include <optional>
 #include <string_view>
 #include <system_error>
 
@@ -31,7 +32,8 @@ public:
     [[nodiscard]] std::error_code writeStdin(std::string_view utf8_bytes) noexcept;
     [[nodiscard]] bool readReadyIo(const IoRedirectCallbacks & callbacks, ConsoleFlags console_flags) noexcept;
     [[nodiscard]] bool hasPendingIo(ConsoleFlags console_flags) const noexcept;
-    [[nodiscard]] std::expected<bool, std::error_code> waitUntil(clock_t::time_point deadline, ConsoleFlags console_flags) const noexcept;
+    [[nodiscard]] std::expected<bool, std::error_code> wait(
+        std::optional<clock_t::time_point> deadline, ConsoleFlags console_flags) const noexcept;
     void signalWake() const noexcept;
     void resetWake() const noexcept;
 private:

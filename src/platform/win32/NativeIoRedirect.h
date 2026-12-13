@@ -65,20 +65,20 @@ struct Win32StdinChannel
 
 struct NativeIoRedirect
 {
-    [[nodiscard]] bool canForwardOriginalStdin(ConsoleFlags console_flags) const noexcept
-    { return has_flags(console_flags, ConsoleFlags::eForwardOriginalStdin) and m_stdin.m_original_available and m_stdin.m_orig_handle != nullptr; }
+    [[nodiscard]] bool canReadHostInput(ConsoleFlags console_flags) const noexcept
+    { return not has_flags(console_flags, ConsoleFlags::eNoHostInput) and m_stdin.m_original_available and m_stdin.m_orig_handle != nullptr; }
     [[nodiscard]] bool readOutputPipe(
         Win32OutputChannel & channel, StreamKind stream_kind,
-        const IoRedirectCallbacks & callbacks, bool mirror_original) noexcept;
+        const IoRedirectCallbacks & callbacks, bool mirror_host_output) noexcept;
     void drainOutputPipeOnClose(
         Win32OutputChannel & channel, StreamKind stream_kind,
-        const IoRedirectCallbacks & callbacks, bool mirror_original) noexcept;
-    [[nodiscard]] bool readOriginalStdin(const IoRedirectCallbacks & callbacks, bool mirror_original) noexcept;
-    void appendAndMirrorCodepoint(char32_t codepoint, HANDLE orig_stdout, bool mirror_original) noexcept;
-    void handleOriginalEnter(HANDLE orig_stdout, const IoRedirectCallbacks & callbacks, bool mirror_original) noexcept;
-    void handleOriginalBackspace(HANDLE orig_stdout, bool mirror_original) noexcept;
-    void handleOriginalLowSurrogate(wchar_t low_unit, HANDLE orig_stdout, bool mirror_original) noexcept;
-    void handleOriginalKeyChar(wchar_t ch, HANDLE orig_stdout, const IoRedirectCallbacks & callbacks, bool mirror_original) noexcept;
+        const IoRedirectCallbacks & callbacks, bool mirror_host_output) noexcept;
+    [[nodiscard]] bool readHostInput(const IoRedirectCallbacks & callbacks, bool mirror_host_output) noexcept;
+    void appendAndMirrorCodepoint(char32_t codepoint, HANDLE orig_stdout, bool mirror_host_output) noexcept;
+    void handleHostEnter(HANDLE orig_stdout, const IoRedirectCallbacks & callbacks, bool mirror_host_output) noexcept;
+    void handleHostBackspace(HANDLE orig_stdout, bool mirror_host_output) noexcept;
+    void handleHostLowSurrogate(wchar_t low_unit, HANDLE orig_stdout, bool mirror_host_output) noexcept;
+    void handleHostKeyChar(wchar_t ch, HANDLE orig_stdout, const IoRedirectCallbacks & callbacks, bool mirror_host_output) noexcept;
     std::array<Win32OutputChannel, k_output_channel_count> m_outputs {};
     SavedConsoleOutput m_saved_output {};
     Win32StdinChannel m_stdin {};

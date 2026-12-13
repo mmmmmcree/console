@@ -9,6 +9,7 @@
 #include <memory>
 #include <memory_resource>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -19,22 +20,29 @@ class StringRing
     static constexpr std::size_t k_entry_avg_divisor = 4u;
     static constexpr std::size_t k_min_entry_avg_bytes = 64u;
     static constexpr std::size_t k_max_entry_avg_bytes = 256u;
-
     struct Slot
     {
         std::size_t m_offset = 0;
         std::size_t m_length = 0;
         std::size_t m_reserved = 0;
     };
+private:
+    [[nodiscard]] static constexpr std::size_t compute_storage_bytes(std::size_t capacity, std::size_t max_entry_bytes) noexcept
+    {
+        if (capacity == 0u) { return 0u; }
+        const std::size_t per_entry = std::clamp<std::size_t>(max_entry_bytes / k_entry_avg_divisor, k_min_entry_avg_bytes, k_max_entry_avg_bytes);
+        if (capacity > SIZE_MAX / per_entry) { return SIZE_MAX; }
+        return std::max(max_entry_bytes, capacity * per_entry);
+    }
 public:
     [[nodiscard]] static StorageRequirements getStorageRequirements(std::size_t capacity, std::size_t max_entry_bytes) noexcept
     {
-        return container_overhead(2u) + storage_requirements_of<char>(computeStorageBytes(capacity, max_entry_bytes)) +
+        return container_overhead(2u) + storage_requirements_of<char>(compute_storage_bytes(capacity, max_entry_bytes)) +
             storage_requirements_of<Slot>(capacity);
     }
 public:
     StringRing(std::pmr::memory_resource & resource, std::size_t capacity, std::size_t max_entry_bytes) :
-        m_storage(computeStorageBytes(capacity, max_entry_bytes), '\0', std::addressof(resource)),
+        m_storage(compute_storage_bytes(capacity, max_entry_bytes), '\0', std::addressof(resource)),
         m_slots(capacity, Slot {}, std::addressof(resource))
     {}
 public:
@@ -56,20 +64,11 @@ public:
     {
         if (index >= m_count or m_slots.empty()) { return std::nullopt; }
         const Slot & slot = m_slots[(m_head + index) % m_slots.size()];
-        return std::string_view {m_storage.data() + slot.m_offset, slot.m_length};
+        return std::string_view {std::span {m_storage}.subspan(slot.m_offset, slot.m_length)};
     }
     [[nodiscard]] std::size_t size() const noexcept { return m_count; }
     [[nodiscard]] bool empty() const noexcept { return m_count == 0u; }
     [[nodiscard]] std::size_t getStorageCapacityBytes() const noexcept { return m_storage.size(); }
-private:
-    [[nodiscard]] static constexpr std::size_t computeStorageBytes(std::size_t capacity, std::size_t max_entry_bytes) noexcept
-    {
-        if (capacity == 0u) { return 0u; }
-        const std::size_t per_entry = std::clamp<std::size_t>(
-            max_entry_bytes / k_entry_avg_divisor, k_min_entry_avg_bytes, k_max_entry_avg_bytes);
-        if (capacity > SIZE_MAX / per_entry) { return SIZE_MAX; }
-        return std::max(max_entry_bytes, capacity * per_entry);
-    }
 private:
     std::pmr::vector<char> m_storage;
     std::pmr::vector<Slot> m_slots;

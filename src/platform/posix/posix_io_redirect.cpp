@@ -23,6 +23,9 @@
 
 namespace lcf::console::details {
 
+namespace stdr = std::ranges;
+namespace stdv = std::views;
+
 namespace {
 
 constexpr std::array<int, k_output_channel_count> k_output_fds {STDOUT_FILENO, STDERR_FILENO};
@@ -167,10 +170,10 @@ void IoRedirectBackend::detach(
     StandardStreamFlags active_stream_flags, std::mutex & stdin_mutex,
     const IoRedirectCallbacks & callbacks, ConsoleFlags console_flags) noexcept
 {
-    const bool mirror_original = has_flags(console_flags, ConsoleFlags::eMirrorOriginalStreams);
+    const bool mirror_host_output = not has_flags(console_flags, ConsoleFlags::eNoHostOutput);
     m_native.m_stdin.m_original_available = false;
 
-    for (auto && [channel, spec] : std::views::zip(m_native.m_outputs, k_output_channel_specs)) {
+    for (auto && [channel, spec] : stdv::zip(m_native.m_outputs, k_output_channel_specs)) {
         if (not has_flags(active_stream_flags, spec.m_stream_flag)) { continue; }
         restore_target_fd(channel.m_orig_fd, k_output_fds[spec.m_index]);
     }
@@ -183,8 +186,8 @@ void IoRedirectBackend::detach(
     }
 
     // Drain any remaining bytes buffered in the pipes now that write ends are closed.
-    for (auto && [channel, spec] : std::views::zip(m_native.m_outputs, k_output_channel_specs)) {
-        while (m_native.readOutputPipe(channel, spec.m_stream_kind, callbacks, mirror_original)) {}
+    for (auto && [channel, spec] : stdv::zip(m_native.m_outputs, k_output_channel_specs)) {
+        while (m_native.readOutputPipe(channel, spec.m_stream_kind, callbacks, mirror_host_output)) {}
         channel.close();
     }
     close_fd(m_native.m_stdin.m_orig_fd);
@@ -199,12 +202,12 @@ std::error_code IoRedirectBackend::writeStdin(std::string_view utf8_bytes) noexc
 
 bool IoRedirectBackend::readReadyIo(const IoRedirectCallbacks & callbacks, ConsoleFlags console_flags) noexcept
 {
-    const bool mirror_original = has_flags(console_flags, ConsoleFlags::eMirrorOriginalStreams);
+    const bool mirror_host_output = not has_flags(console_flags, ConsoleFlags::eNoHostOutput);
     bool processed = false;
-    for (auto && [channel, spec] : std::views::zip(m_native.m_outputs, k_output_channel_specs)) {
-        if (m_native.readOutputPipe(channel, spec.m_stream_kind, callbacks, mirror_original)) { processed = true; }
+    for (auto && [channel, spec] : stdv::zip(m_native.m_outputs, k_output_channel_specs)) {
+        if (m_native.readOutputPipe(channel, spec.m_stream_kind, callbacks, mirror_host_output)) { processed = true; }
     }
-    if (m_native.canForwardOriginalStdin(console_flags) and m_native.readOriginalStdin(callbacks)) {
+    if (m_native.canReadHostInput(console_flags) and m_native.readHostInput(callbacks)) {
         processed = true;
     }
     return processed;
@@ -215,11 +218,12 @@ bool IoRedirectBackend::hasPendingIo(ConsoleFlags console_flags) const noexcept
     std::array<pollfd, k_max_poll_fds> poll_fds {};
     const nfds_t count = m_native.collectPollFds(poll_fds, false, console_flags);
     if (count == 0u or ::poll(poll_fds.data(), count, 0) <= 0) { return false; }
-    return std::ranges::any_of(
+    return stdr::any_of(
         std::span {poll_fds}.first(count), [](const pollfd & entry) noexcept { return (entry.revents & POLLIN) != 0; });
 }
 
-std::expected<bool, std::error_code> IoRedirectBackend::waitUntil(clock_t::time_point deadline, ConsoleFlags console_flags) const noexcept
+std::expected<bool, std::error_code> IoRedirectBackend::wait(
+    std::optional<clock_t::time_point> deadline, ConsoleFlags console_flags) const noexcept
 {
     std::array<pollfd, k_max_poll_fds> poll_fds {};
     const bool has_wake = m_native.m_wake_pipe.getReadFd() >= 0;
@@ -239,22 +243,22 @@ std::expected<bool, std::error_code> IoRedirectBackend::waitUntil(clock_t::time_
 
 bool NativeIoRedirect::readOutputPipe(
     PosixOutputChannel & channel, StreamKind stream_kind,
-    const IoRedirectCallbacks & callbacks, bool mirror_original) noexcept
+    const IoRedirectCallbacks & callbacks, bool mirror_host_output) noexcept
 {
     if (channel.m_read_fd < 0 or channel.m_eof) { return false; }
     std::array<char, k_pipe_read_buffer_bytes> buffer {};
     const ssize_t bytes_read = ::read(channel.m_read_fd, buffer.data(), buffer.size());
     if (bytes_read > 0) {
-        const std::string_view chunk {buffer.data(), static_cast<std::size_t>(bytes_read)};
+        const std::string_view chunk {std::span {buffer}.first(static_cast<std::size_t>(bytes_read))};
         callbacks.emitOutput(stream_kind, chunk);
-        if (mirror_original) { (void)write_all_fd(channel.m_orig_fd, chunk); }
+        if (mirror_host_output) { (void)write_all_fd(channel.m_orig_fd, chunk); }
         return true;
     }
     if (bytes_read == 0) { channel.m_eof = true; }
     return false;
 }
 
-bool NativeIoRedirect::readOriginalStdin(const IoRedirectCallbacks & callbacks) noexcept
+bool NativeIoRedirect::readHostInput(const IoRedirectCallbacks & callbacks) noexcept
 {
     // dup shares file status flags with the caller's terminal.
     pollfd input {m_stdin.m_orig_fd, POLLIN, 0};
@@ -266,12 +270,12 @@ bool NativeIoRedirect::readOriginalStdin(const IoRedirectCallbacks & callbacks) 
         if (bytes_read == 0) { m_stdin.m_original_available = false; }
         return false;
     }
-    for (const char ch : std::string_view {buffer.data(), static_cast<std::size_t>(bytes_read)}) {
+    for (const char ch : std::span {buffer}.first(static_cast<std::size_t>(bytes_read))) {
         if (ch != '\n') { (void)m_stdin.m_pending_line.pushBack(ch); continue; }
         if (not m_stdin.m_pending_line.isEmpty() and m_stdin.m_pending_line.view().back() == '\r') {
             m_stdin.m_pending_line.popBack();
         }
-        callbacks.emitOriginalStdin(m_stdin.m_pending_line.view());
+        callbacks.emitHostInput(m_stdin.m_pending_line.view());
         m_stdin.m_pending_line.clear();
     }
     return true;
@@ -287,7 +291,7 @@ nfds_t NativeIoRedirect::collectPollFds(
     for (const PosixOutputChannel & channel : m_outputs) {
         if (channel.m_read_fd >= 0 and not channel.m_eof) { poll_fds[count++] = {.fd = channel.m_read_fd, .events = POLLIN, .revents = 0}; }
     }
-    if (this->canForwardOriginalStdin(console_flags)) {
+    if (this->canReadHostInput(console_flags)) {
         poll_fds[count++] = {.fd = m_stdin.m_orig_fd, .events = POLLIN, .revents = 0};
     }
     return count;
@@ -310,13 +314,12 @@ std::error_code last_posix_error(errc fallback) noexcept
 
 std::error_code write_all_fd(int fd, std::string_view bytes) noexcept
 {
-    if (fd < 0 or bytes.empty()) { return {}; }
-    std::size_t offset = 0;
-    while (offset < bytes.size()) {
-        const ssize_t bytes_written = ::write(fd, bytes.data() + offset, bytes.size() - offset);
+    if (fd < 0) { return {}; }
+    while (not bytes.empty()) {
+        const ssize_t bytes_written = ::write(fd, bytes.data(), bytes.size());
         if (bytes_written < 0 and errno == EINTR) { continue; }
         if (bytes_written <= 0) { return last_posix_error(errc::io_write_failed); }
-        offset += static_cast<std::size_t>(bytes_written);
+        bytes.remove_prefix(static_cast<std::size_t>(bytes_written));
     }
     return {};
 }

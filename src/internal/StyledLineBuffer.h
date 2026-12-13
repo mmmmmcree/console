@@ -10,18 +10,10 @@
 #include <memory_resource>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
 namespace lcf::console::details {
-
-struct StyledLineBufferSpec
-{
-    std::size_t m_max_lines = 0;
-    std::size_t m_max_runs = 0;
-    std::size_t m_text_bytes = 0;
-};
 
 struct SnapshotBuffers
 {
@@ -56,17 +48,17 @@ class StyledLineBuffer
         std::uint32_t m_reserved = 0;
     };
 public:
-    [[nodiscard]] static StorageRequirements getStorageRequirements(StyledLineBufferSpec spec) noexcept
+    [[nodiscard]] static StorageRequirements getStorageRequirements(ReadBufferCapacity capacity) noexcept
     {
-        return container_overhead(3u) + storage_requirements_of<char>(spec.m_text_bytes) +
-            storage_requirements_of<RunSlot>(spec.m_max_runs) +
-            storage_requirements_of<LineSlot>(spec.m_max_lines);
+        return container_overhead(3u) + storage_requirements_of<char>(capacity.getTextBufferBytes()) +
+            storage_requirements_of<RunSlot>(capacity.getMaxRuns()) +
+            storage_requirements_of<LineSlot>(capacity.getMaxLines());
     }
 public:
-    StyledLineBuffer(std::pmr::memory_resource & resource, StyledLineBufferSpec spec) :
-        m_text_ring(spec.m_text_bytes, '\0', std::addressof(resource)),
-        m_run_ring(spec.m_max_runs, RunSlot {}, std::addressof(resource)),
-        m_line_ring(spec.m_max_lines, LineSlot {}, std::addressof(resource))
+    StyledLineBuffer(std::pmr::memory_resource & resource, ReadBufferCapacity capacity) :
+        m_text_ring(capacity.getTextBufferBytes(), '\0', std::addressof(resource)),
+        m_run_ring(capacity.getMaxRuns(), RunSlot {}, std::addressof(resource)),
+        m_line_ring(capacity.getMaxLines(), LineSlot {}, std::addressof(resource))
     {}
 public:
     void appendText(std::string_view text, TextStyle style, StreamKind stream_kind) noexcept;
@@ -80,8 +72,15 @@ public:
     [[nodiscard]] std::uint64_t getRevision() const noexcept { return m_revision; }
     [[nodiscard]] std::size_t getLineCount() const noexcept { return m_line_count; }
     [[nodiscard]] std::uint64_t getTotalLineCount() const noexcept { return m_total_lines; }
+    [[nodiscard]] ReadBufferCapacity getCapacity() const noexcept
+    {
+        return {
+            .m_max_lines = m_line_ring.size(),
+            .m_max_runs = m_run_ring.size(),
+            .m_text_buffer_bytes = m_text_ring.size(),
+        };
+    }
     void copySnapshot(SnapshotBuffers buffers) const;
-    [[nodiscard]] std::optional<std::string> copyLineText(std::size_t index) const;
 private:
     void resetCursors() noexcept;
     [[nodiscard]] LineSlot & activeLine() noexcept;
