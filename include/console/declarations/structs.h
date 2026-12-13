@@ -182,6 +182,16 @@ struct ReadBufferCapacity
     std::size_t m_text_buffer_bytes = 0;
 };
 
+struct HistoryBufferCapacity
+{
+    [[nodiscard]] constexpr std::size_t getMaxEntries() const noexcept { return m_max_entries; }
+    [[nodiscard]] constexpr std::size_t getTextBufferBytes() const noexcept { return m_text_buffer_bytes; }
+    [[nodiscard]] constexpr bool operator==(const HistoryBufferCapacity &) const noexcept = default;
+
+    std::size_t m_max_entries = 0;
+    std::size_t m_text_buffer_bytes = 0;
+};
+
 struct StorageRequirements
 {
     constexpr StorageRequirements & operator+=(StorageRequirements right) noexcept

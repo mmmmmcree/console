@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <memory_resource>
 #include <span>
@@ -26,6 +27,8 @@ public:
     using value_type = StyledLine;
     using const_iterator = const StyledLine *;
     using iterator = const_iterator;
+    using const_reverse_iterator = std::reverse_iterator<const_iterator>;
+    using reverse_iterator = const_reverse_iterator;
 public:
     ~ReadBuffer() noexcept = default;
     ReadBuffer() noexcept : ReadBuffer(*std::pmr::get_default_resource()) {}
@@ -71,6 +74,10 @@ public:
     [[nodiscard]] const_iterator end() const noexcept { return m_lines.data() + m_lines.size(); }
     [[nodiscard]] const_iterator cbegin() const noexcept { return this->begin(); }
     [[nodiscard]] const_iterator cend() const noexcept { return this->end(); }
+    [[nodiscard]] const_reverse_iterator rbegin() const noexcept { return const_reverse_iterator {this->end()}; }
+    [[nodiscard]] const_reverse_iterator rend() const noexcept { return const_reverse_iterator {this->begin()}; }
+    [[nodiscard]] const_reverse_iterator crbegin() const noexcept { return this->rbegin(); }
+    [[nodiscard]] const_reverse_iterator crend() const noexcept { return this->rend(); }
 private:
     std::pmr::memory_resource * m_resource_p = std::pmr::get_default_resource();
     std::uint64_t m_source_id = 0;

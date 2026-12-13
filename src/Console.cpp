@@ -41,7 +41,6 @@ struct ConsoleImpl
     using completion_provider_t = Console::completion_provider_t;
     using interrupt_callback_t = Console::interrupt_callback_t;
     using line_callback_t = Console::line_callback_t;
-    using history_visitor_fn_t = bool(*)(void *, std::string_view) noexcept;
 public:
     ConsoleImpl(std::pmr::memory_resource & resource, const ConsoleOptions & options);
     ConsoleImpl(const ConsoleImpl &) = delete;
@@ -83,7 +82,6 @@ public:
     void replaceInputRange(std::size_t begin_byte, std::size_t end_byte, std::string_view replacement) noexcept;
     [[nodiscard]] std::error_code setInputPrompt(std::string_view utf8_prompt) noexcept;
     void pushHistory(std::string_view utf8_line) noexcept;
-    void visitHistory(void * context_p, history_visitor_fn_t visitor_fn) const noexcept;
 
     void setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept;
     void setCompletionProvider(completion_provider_t provider) noexcept;
@@ -95,6 +93,8 @@ public:
     [[nodiscard]] std::uint64_t getRevision() const noexcept { return m_revision.load(std::memory_order_acquire); }
     [[nodiscard]] ConsoleSnapshot getSnapshot() const noexcept;
     [[nodiscard]] InputState copyInputState() const;
+    [[nodiscard]] HistoryBufferCapacity getHistoryBufferCapacity() const noexcept { return m_editor.getHistoryBufferCapacity(); }
+    [[nodiscard]] std::expected<bool, std::error_code> readHistory(HistoryBuffer & target) const noexcept;
     [[nodiscard]] ReadBufferCapacity getReadBufferCapacity() const noexcept { return m_buffer.getCapacity(); }
     [[nodiscard]] std::expected<bool, std::error_code> readLines(ReadBuffer & target) const noexcept;
 private:
@@ -124,6 +124,7 @@ private:
     line_callback_t m_line_callback {};
     IoRedirector m_redirector {m_flags};
     std::atomic<std::uint64_t> m_revision {0};
+    std::atomic<std::uint64_t> m_history_revision {0};
     std::atomic<bool> m_stop_requested {false};
 };
 
@@ -209,7 +210,6 @@ void Console::replaceInputRange(std::size_t begin_byte, std::size_t end_byte, st
 { this->getImpl().replaceInputRange(begin_byte, end_byte, replacement); }
 std::error_code Console::setInputPrompt(std::string_view utf8_prompt) noexcept { return this->getImpl().setInputPrompt(utf8_prompt); }
 void Console::pushHistory(std::string_view utf8_line) noexcept { this->getImpl().pushHistory(utf8_line); }
-void Console::visitHistory(void * context_p, history_visitor_fn_t visitor_fn) const noexcept { this->getImpl().visitHistory(context_p, visitor_fn); }
 void Console::setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept { this->getImpl().setWakeTarget(wake_target_kind, wake_target); }
 void Console::setCompletionProvider(completion_provider_t provider) noexcept { this->getImpl().setCompletionProvider(std::move(provider)); }
 CompletionResult Console::queryCompletions() const noexcept { return this->getImpl().queryCompletions(); }
@@ -219,6 +219,8 @@ void Console::setLineCallback(line_callback_t callback) noexcept { this->getImpl
 std::uint64_t Console::getRevision() const noexcept { return this->getImpl().getRevision(); }
 ConsoleSnapshot Console::getSnapshot() const noexcept { return this->getImpl().getSnapshot(); }
 InputState Console::copyInputState() const { return this->getImpl().copyInputState(); }
+HistoryBufferCapacity Console::getHistoryBufferCapacity() const noexcept { return this->getImpl().getHistoryBufferCapacity(); }
+std::expected<bool, std::error_code> Console::readHistory(HistoryBuffer & target) const noexcept { return this->getImpl().readHistory(target); }
 ReadBufferCapacity Console::getReadBufferCapacity() const noexcept { return this->getImpl().getReadBufferCapacity(); }
 
 std::expected<bool, std::error_code> Console::readLines(ReadBuffer & target) const noexcept
@@ -359,6 +361,7 @@ std::error_code ConsoleImpl::submitLine(std::string_view utf8_line) noexcept
     {
         std::scoped_lock lock {m_mutex};
         m_editor.pushHistory(utf8_line);
+        m_history_revision.store(m_editor.getHistoryRevision(), std::memory_order_release);
         m_submitted.push(utf8_line);
         this->echoSubmittedLineUnlocked(utf8_line);
     }
@@ -421,17 +424,7 @@ void ConsoleImpl::pushHistory(std::string_view utf8_line) noexcept
 {
     std::scoped_lock lock {m_mutex};
     m_editor.pushHistory(utf8_line);
-}
-
-void ConsoleImpl::visitHistory(void * context_p, history_visitor_fn_t visitor_fn) const noexcept
-{
-    if (not visitor_fn) { return; }
-    std::shared_lock lock {m_mutex};
-    const std::size_t count = m_editor.getHistoryCount();
-    for (std::size_t i = 0u; i < count; ++i) {
-        const auto entry = m_editor.getHistoryEntry(i);
-        if (entry and not visitor_fn(context_p, *entry)) { break; }
-    }
+    m_history_revision.store(m_editor.getHistoryRevision(), std::memory_order_release);
 }
 
 void ConsoleImpl::setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept
@@ -515,6 +508,23 @@ InputState ConsoleImpl::copyInputState() const
     return m_editor.copyState(m_prompt);
 }
 
+std::expected<bool, std::error_code> ConsoleImpl::readHistory(HistoryBuffer & target) const noexcept
+{
+    if (target.m_source_id == m_instance_id and target.m_revision == m_history_revision.load(std::memory_order_acquire)) { return false; }
+    std::shared_lock lock {m_mutex};
+    const std::uint64_t current_rev = m_editor.getHistoryRevision();
+    if (target.m_source_id == m_instance_id and target.m_revision == current_rev) { return false; }
+    try {
+        m_editor.copyHistorySnapshot(target.m_text, target.m_entries);
+    } catch (...) {
+        target.clear();
+        return std::unexpected(make_error_code(errc::allocation_failed));
+    }
+    target.m_source_id = m_instance_id;
+    target.m_revision = current_rev;
+    return true;
+}
+
 std::expected<bool, std::error_code> ConsoleImpl::readLines(ReadBuffer & target) const noexcept
 {
     if (target.m_source_id == m_instance_id and target.m_revision == this->getRevision()) { return false; }
@@ -593,6 +603,7 @@ void ConsoleImpl::submitEditorLine() noexcept
         submitted = snapshot.copy(m_editor.getInputView(), m_input_snapshot, m_snapshot_in_use);
         if (not submitted) { return; }
         m_editor.applyAction(EditAction::eSubmit);
+        m_history_revision.store(m_editor.getHistoryRevision(), std::memory_order_release);
         m_submitted.push(*submitted);
         this->echoSubmittedLineUnlocked(*submitted);
     }

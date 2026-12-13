@@ -3,11 +3,14 @@
 #include "internal/utf8.h"
 
 #include <algorithm>
+#include <memory>
+#include <ranges>
 #include <span>
 
 namespace lcf::console::details {
 
 namespace stdr = std::ranges;
+namespace stdv = std::views;
 
 void StringRing::push(std::string_view item) noexcept
 {
@@ -28,6 +31,31 @@ void StringRing::push(std::string_view item) noexcept
     m_used += reserved;
     ++m_count;
     m_write_pos = (m_write_pos + length) % storage_capacity;
+}
+
+void StringRing::copySnapshot(std::pmr::vector<char> & text_out, std::pmr::vector<std::string_view> & entries_out) const
+{
+    text_out.clear();
+    entries_out.clear();
+    if (m_count == 0u or m_slots.empty()) { return; }
+    const auto slots = stdv::iota(std::size_t {0u}, m_count) |
+        stdv::transform([this](std::size_t offset) noexcept -> const Slot & {
+            return m_slots[(m_head + offset) % m_slots.size()];
+        });
+    const std::size_t total_text_bytes = stdr::fold_left(slots, std::size_t {0u}, [](std::size_t total, const Slot & slot) noexcept {
+        return total + slot.m_length;
+    });
+    text_out.reserve(total_text_bytes);
+    entries_out.reserve(m_count);
+    for (const Slot & slot : slots) {
+        if (slot.m_length == 0u) {
+            entries_out.emplace_back();
+            continue;
+        }
+        const auto text = std::span {m_storage}.subspan(slot.m_offset, slot.m_length);
+        const auto inserted = text_out.insert_range(text_out.end(), text);
+        entries_out.emplace_back(std::to_address(inserted), text.size());
+    }
 }
 
 } // namespace lcf::console::details

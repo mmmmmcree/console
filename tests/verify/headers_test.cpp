@@ -34,9 +34,11 @@ namespace {
 template <typename Target, typename... Args>
 concept can_query_storage = requires(Args... args) { con::storage_requirements_of<Target>(args...); };
 
-static_assert(not can_query_storage<con::Console> and not can_query_storage<con::ReadBuffer>);
-static_assert(not can_query_storage<con::Console, std::size_t> and not can_query_storage<con::ReadBuffer, std::size_t>);
+static_assert(not can_query_storage<con::Console> and not can_query_storage<con::ReadBuffer> and not can_query_storage<con::HistoryBuffer>);
+static_assert(not can_query_storage<con::Console, std::size_t> and not can_query_storage<con::ReadBuffer, std::size_t> and not can_query_storage<con::HistoryBuffer, std::size_t>);
 static_assert(not can_query_storage<con::ReadBuffer, con::ConsoleOptions> and not can_query_storage<con::Console, con::ReadBufferCapacity>);
+static_assert(not can_query_storage<con::HistoryBuffer, con::ConsoleOptions> and not can_query_storage<con::HistoryBuffer, con::ReadBufferCapacity>);
+static_assert(not can_query_storage<con::ReadBuffer, con::HistoryBufferCapacity> and not can_query_storage<char, con::HistoryBufferCapacity>);
 static_assert(not can_query_storage<char, con::ConsoleOptions> and not can_query_storage<char, con::ReadBufferCapacity>);
 static_assert(con::storage_requirements_of<char>(1024).getSizeBytes() == 1024u);
 static_assert(con::storage_requirements_of<con::StyledRun>().getSizeBytes() == sizeof(con::StyledRun));
@@ -98,6 +100,11 @@ TEST(PublicApi, ConceptsColorPaletteAndOptions)
     static_assert(stdr::sized_range<con::ReadBuffer>);
     static_assert(stdr::common_range<con::ReadBuffer>);
     static_assert(not stdr::borrowed_range<con::ReadBuffer>);
+    static_assert(stdr::contiguous_range<con::HistoryBuffer>);
+    static_assert(stdr::random_access_range<con::HistoryBuffer>);
+    static_assert(stdr::sized_range<con::HistoryBuffer>);
+    static_assert(stdr::common_range<con::HistoryBuffer>);
+    static_assert(not stdr::borrowed_range<con::HistoryBuffer>);
     static_assert(std::is_aggregate_v<con::Rgb>);
     static_assert(std::is_aggregate_v<con::Color>);
     static_assert(std::is_aggregate_v<con::TextStyle>);
@@ -109,6 +116,7 @@ TEST(PublicApi, ConceptsColorPaletteAndOptions)
     static_assert(std::is_aggregate_v<con::CompletionResult>);
     static_assert(std::is_aggregate_v<con::ConsoleSnapshot>);
     static_assert(std::is_aggregate_v<con::ReadBufferCapacity>);
+    static_assert(std::is_aggregate_v<con::HistoryBufferCapacity>);
     static_assert(con::xterm_color_to_rgb(196u) == con::Rgb {255u, 0u, 0u});
     static_assert(con::xterm_color_to_rgb(232u) == con::Rgb {8u, 8u, 8u});
     static_assert(con::make_rgb_color({10u, 20u, 30u}).getRgb() == con::Rgb {10u, 20u, 30u});
@@ -149,6 +157,7 @@ TEST(PublicApi, ConceptsColorPaletteAndOptions)
     EXPECT_EQ(std::addressof(console_options.getMemoryResource()), std::pmr::get_default_resource());
     EXPECT_GT(con::storage_requirements_of<con::Console>(console_options).getSizeBytes(), 0u);
     EXPECT_GT(con::storage_requirements_of<con::ReadBuffer>(console_options.getReadBufferCapacity()).getSizeBytes(), 0u);
+    EXPECT_GT(con::storage_requirements_of<con::HistoryBuffer>({16u, 1024u}).getSizeBytes(), 0u);
 }
 
 TEST(Error, CustomErrorCategoryAndCodes)
@@ -204,6 +213,63 @@ TEST(ReadBuffer, AllocationFailureReturnsErrorCode)
     ASSERT_FALSE(failed_sync.has_value());
     EXPECT_EQ(failed_sync.error(), con::errc::allocation_failed);
     EXPECT_TRUE(tiny_buffer.empty());
+}
+
+TEST(HistoryBuffer, GrowingStorageMoveAndAllocationFailure)
+{
+    auto console = con::make_console(con::ConsoleOptions {}.setHistoryCapacity(16).setMaxInputBytes(1024));
+    ASSERT_TRUE(console);
+
+    con::HistoryBuffer history;
+    EXPECT_EQ(console->readHistory(history), true);
+    EXPECT_TRUE(history.empty());
+    EXPECT_EQ(console->readHistory(history), false);
+
+    console->pushHistory("/help");
+    console->pushHistory("/log info hello");
+    console->pushHistory("/colors");
+    ASSERT_EQ(console->readHistory(history), true);
+    EXPECT_EQ(console->readHistory(history), false);
+    ASSERT_EQ(history.size(), 3u);
+    EXPECT_EQ(history.front(), "/help");
+    EXPECT_EQ(history.back(), "/colors");
+    EXPECT_FALSE(history.reserve(console->getHistoryBufferCapacity()));
+    EXPECT_EQ(history[0], "/help");
+    EXPECT_EQ(history[1], "/log info hello");
+    EXPECT_EQ(history[2], "/colors");
+
+    const auto reversed = history | stdv::reverse | stdr::to<std::vector>();
+    ASSERT_EQ(reversed.size(), 3u);
+    EXPECT_EQ(reversed[0], "/colors");
+    EXPECT_EQ(reversed[1], "/log info hello");
+    EXPECT_EQ(reversed[2], "/help");
+    EXPECT_EQ(*history.rbegin(), "/colors");
+
+    con::HistoryBuffer moved_history;
+    moved_history = std::move(history);
+    ASSERT_EQ(moved_history.size(), 3u);
+    EXPECT_EQ(moved_history[1], "/log info hello");
+
+    // Mutating console while iterating a HistoryBuffer must never deadlock or disturb the detached snapshot.
+    for (std::string_view entry : moved_history) {
+        console->writeLine(con::StreamKind::eSystem, entry);
+    }
+    console->pushHistory("/quit");
+    EXPECT_EQ(moved_history.size(), 3u);
+    EXPECT_EQ(console->readHistory(moved_history), true);
+    ASSERT_EQ(moved_history.size(), 4u);
+    EXPECT_EQ(moved_history.back(), "/quit");
+
+    // Reserve enough for empty-container debug proxy overhead, but far less than the 512-byte history entry.
+    console->pushHistory(std::string(512u, 'h'));
+    std::array<std::byte, 64> tiny_storage {};
+    std::pmr::monotonic_buffer_resource tiny_mono {tiny_storage.data(), tiny_storage.size(), std::pmr::null_memory_resource()};
+    con::HistoryBuffer tiny_history {tiny_mono};
+    EXPECT_EQ(tiny_history.reserve(console->getHistoryBufferCapacity()), con::errc::allocation_failed);
+    const auto failed_history = console->readHistory(tiny_history);
+    ASSERT_FALSE(failed_history.has_value());
+    EXPECT_EQ(failed_history.error(), con::errc::allocation_failed);
+    EXPECT_TRUE(tiny_history.empty());
 }
 
 TEST(LineEditor, EmptyEntryCannotHideOverwrittenText)
@@ -272,8 +338,17 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
     auto console = std::move(*expected_console);
     EXPECT_EQ(console.getReadBufferCapacity(), read_buffer_capacity);
     ASSERT_FALSE(read_buffer.reserve(console.getReadBufferCapacity()));
+
+    const auto history_req = con::storage_requirements_of<con::HistoryBuffer>(console.getHistoryBufferCapacity());
+    std::vector<std::byte> history_storage(history_req.getSizeBytes());
+    std::pmr::monotonic_buffer_resource history_mono {history_storage.data(), history_storage.size(), std::pmr::null_memory_resource()};
+    CountingResource history_counting {&history_mono};
+    con::HistoryBuffer history_buffer {history_counting};
+    EXPECT_EQ(std::addressof(history_buffer.getMemoryResource()), &history_counting);
+    ASSERT_FALSE(history_buffer.reserve(console.getHistoryBufferCapacity()));
     EXPECT_GT(counting.getAllocCount(), 0u);
     counting.resetCounters();
+    history_counting.resetCounters();
 
     for (int i = 0; i < 400; ++i) {
         console.write(con::StreamKind::eStdout, "\x1b[38;2;100;200;255mline \x1b[1msteady\x1b[0m\n");
@@ -305,7 +380,11 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
     console.replaceInputRange(0u, 4u, "yyyy");
     console.applyAction(con::EditAction::eSubmit);
     EXPECT_EQ(console.tryPopSubmittedLine(), "yyyy" + std::string(1020, 'x'));
+    EXPECT_EQ(console.readHistory(history_buffer), true);
+    EXPECT_EQ(console.readHistory(history_buffer), false);
+    EXPECT_EQ(history_buffer.size(), 2u);
     EXPECT_EQ(counting.getAllocCount(), 0u);
+    EXPECT_EQ(history_counting.getAllocCount(), 0u);
 }
 
 TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
@@ -501,35 +580,32 @@ TEST(ExtensionProtocols, CompletionHistoryPromptAndInterrupt)
     ASSERT_TRUE(expected_console.has_value());
     auto console = std::move(*expected_console);
 
-    // Seed history and verify both full visitation and early-stop visitation.
+    // Seed history and verify snapshot order, reverse iteration, and unchanged fast-path.
     console.pushHistory("/help");
     console.pushHistory("/log info hello");
     console.pushHistory("/colors");
-    std::vector<std::string> all_history;
-    console.forEachHistory([&](std::string_view entry) { all_history.emplace_back(entry); });
-    ASSERT_EQ(all_history.size(), 3u);
-    EXPECT_EQ(all_history[0], "/help");
-    EXPECT_EQ(all_history[1], "/log info hello");
-    EXPECT_EQ(all_history[2], "/colors");
-
-    std::size_t visited_until_stop = 0u;
-    console.forEachHistory([&](std::string_view entry) {
-        ++visited_until_stop;
-        return entry != "/log info hello";
-    });
-    EXPECT_EQ(visited_until_stop, 2u);
+    con::HistoryBuffer history;
+    ASSERT_EQ(console.readHistory(history), true);
+    EXPECT_EQ(console.readHistory(history), false);
+    ASSERT_EQ(history.size(), 3u);
+    EXPECT_EQ(history[0], "/help");
+    EXPECT_EQ(history[1], "/log info hello");
+    EXPECT_EQ(history[2], "/colors");
 
     // Completion provider reentrantly queries history + snapshot and returns inline hint + token candidates.
-    console.setCompletionProvider([&console](con::CompletionContext ctx) -> con::CompletionResult {
+    con::HistoryBuffer provider_history;
+    console.setCompletionProvider([&console, &provider_history](con::CompletionContext ctx) -> con::CompletionResult {
         (void)console.getSnapshot();
         con::CompletionResult result {};
         const std::string_view prefix = ctx.getInput().substr(0u, ctx.getCursorByteOffset());
         if (not prefix.empty() and ctx.getCursorByteOffset() == ctx.getInput().size()) {
-            std::string_view latest_match {};
-            console.forEachHistory([&](std::string_view entry) {
-                if (entry.size() > prefix.size() and entry.starts_with(prefix)) { latest_match = entry; }
-            });
-            if (not latest_match.empty()) { result.m_inline_hint.assign(latest_match.substr(prefix.size())); }
+            (void)console.readHistory(provider_history);
+            for (std::string_view entry : provider_history | stdv::reverse) {
+                if (entry.size() > prefix.size() and entry.starts_with(prefix)) {
+                    result.m_inline_hint.assign(entry.substr(prefix.size()));
+                    break;
+                }
+            }
         }
         if (prefix == "/log w") {
             result.m_candidates.push_back(con::CompletionCandidate {

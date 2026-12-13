@@ -28,6 +28,7 @@
 namespace con = lcf::console;
 namespace win = lcf::win;
 namespace stdr = std::ranges;
+namespace stdv = std::views;
 
 namespace {
 
@@ -79,7 +80,8 @@ struct WakeSignal
 
 static_assert(con::wakeable_c<WakeSignal>);
 
-[[nodiscard]] con::CompletionResult complete_sandbox_input(const con::Console & console, con::CompletionContext ctx)
+[[nodiscard]] con::CompletionResult complete_sandbox_input(
+    const con::Console & console, con::HistoryBuffer & history_buffer, con::CompletionContext ctx)
 {
     con::CompletionResult result {};
     const std::string_view input = ctx.getInput();
@@ -123,11 +125,13 @@ static_assert(con::wakeable_c<WakeSignal>);
             }
         }
         if (result.m_inline_hint.empty()) {
-            std::string_view latest_match {};
-            console.forEachHistory([&](std::string_view entry) {
-                if (entry.size() > prefix.size() and entry.starts_with(prefix)) { latest_match = entry; }
-            });
-            if (not latest_match.empty()) { result.m_inline_hint.assign(latest_match.substr(prefix.size())); }
+            (void)console.readHistory(history_buffer);
+            for (std::string_view entry : history_buffer | stdv::reverse) {
+                if (entry.size() > prefix.size() and entry.starts_with(prefix)) {
+                    result.m_inline_hint.assign(entry.substr(prefix.size()));
+                    break;
+                }
+            }
         }
     }
     return result;
@@ -263,8 +267,9 @@ public:
             return false;
         }
         m_console = std::move(*expected_console);
+        (void)m_history_buffer.reserve(m_console.getHistoryBufferCapacity());
         m_console.setCompletionProvider([this](con::CompletionContext ctx) {
-            return complete_sandbox_input(m_console, ctx);
+            return complete_sandbox_input(m_console, m_history_buffer, ctx);
         });
         m_console.setInterruptCallback([this] {
             m_interrupted.store(true, std::memory_order_release);
@@ -442,6 +447,7 @@ private:
     win::Display m_display {};
     WakeSignal m_input_wake {};
     con::Console m_console {};
+    con::HistoryBuffer m_history_buffer {};
     WindowSurface m_main {};
     WindowSurface m_detached {};
     lcf::console_sandbox::ConsoleWidget m_console_widget {};

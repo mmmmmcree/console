@@ -4,12 +4,12 @@
 #include <console/declarations/enums.h>
 #include <console/declarations/structs.h>
 #include <console/export.h>
+#include <console/HistoryBuffer.h>
 #include <console/options.h>
 #include <console/ReadBuffer.h>
 #include <console/utils/AnyWakeableRef.h>
 
 #include <chrono>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -19,7 +19,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <type_traits>
 
 LCF_CONSOLE_EXPORT
 namespace lcf::console {
@@ -67,24 +66,6 @@ public:
     LCF_CONSOLE_API void replaceInputRange(std::size_t begin_byte, std::size_t end_byte, std::string_view replacement) noexcept;
     [[nodiscard]] LCF_CONSOLE_API std::error_code setInputPrompt(std::string_view utf8_prompt) noexcept;
     LCF_CONSOLE_API void pushHistory(std::string_view utf8_line) noexcept;
-    template <typename Visitor>
-    requires std::invocable<Visitor &, std::string_view>
-    void forEachHistory(Visitor && visitor) const noexcept
-    {
-        this->visitHistory(std::addressof(visitor), [](void * context_p, std::string_view entry) noexcept -> bool {
-            try {
-                auto & fn = *static_cast<std::remove_reference_t<Visitor> *>(context_p);
-                if constexpr (std::convertible_to<std::invoke_result_t<Visitor &, std::string_view>, bool>) {
-                    return static_cast<bool>(std::invoke(fn, entry));
-                } else {
-                    std::invoke(fn, entry);
-                    return true;
-                }
-            } catch (...) {
-                return false;
-            }
-        });
-    }
     LCF_CONSOLE_API void setWakeTarget(WakeTargetKind wake_target_kind, AnyWakeableRef wake_target) noexcept;
     LCF_CONSOLE_API void setCompletionProvider(completion_provider_t provider) noexcept;
     [[nodiscard]] LCF_CONSOLE_API CompletionResult queryCompletions() const noexcept;
@@ -94,14 +75,14 @@ public:
     [[nodiscard]] LCF_CONSOLE_API std::uint64_t getRevision() const noexcept;
     [[nodiscard]] LCF_CONSOLE_API ConsoleSnapshot getSnapshot() const noexcept;
     [[nodiscard]] LCF_CONSOLE_API InputState copyInputState() const;
+    [[nodiscard]] LCF_CONSOLE_API HistoryBufferCapacity getHistoryBufferCapacity() const noexcept;
+    [[nodiscard]] LCF_CONSOLE_API std::expected<bool, std::error_code> readHistory(HistoryBuffer & target) const noexcept;
     [[nodiscard]] LCF_CONSOLE_API ReadBufferCapacity getReadBufferCapacity() const noexcept;
     [[nodiscard]] LCF_CONSOLE_API std::expected<bool, std::error_code> readLines(ReadBuffer & target) const noexcept;
 private:
     struct ImplDeleter { LCF_CONSOLE_API void operator()(details::ConsoleImpl * impl_p) const noexcept; };
-    using history_visitor_fn_t = bool(*)(void *, std::string_view) noexcept;
 private:
     [[nodiscard]] details::ConsoleImpl & getImpl() const noexcept;
-    LCF_CONSOLE_API void visitHistory(void * context_p, history_visitor_fn_t visitor_fn) const noexcept;
 private:
     std::unique_ptr<details::ConsoleImpl, ImplDeleter> m_impl_up {};
 };

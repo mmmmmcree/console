@@ -6,10 +6,12 @@
 #include "internal/StringRing.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <memory_resource>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace lcf::console::details {
 
@@ -31,7 +33,10 @@ public:
     [[nodiscard]] std::string_view getInputView() const noexcept { return m_input; }
     [[nodiscard]] std::size_t getCursorByteOffset() const noexcept { return m_cursor; }
     [[nodiscard]] std::size_t getHistoryCount() const noexcept { return m_history.size(); }
-    [[nodiscard]] std::optional<std::string_view> getHistoryEntry(std::size_t index) const noexcept { return m_history.at(index); }
+    [[nodiscard]] std::uint64_t getHistoryRevision() const noexcept { return m_history_revision; }
+    [[nodiscard]] HistoryBufferCapacity getHistoryBufferCapacity() const noexcept { return m_history.getCapacity(); }
+    void copyHistorySnapshot(std::pmr::vector<char> & text_out, std::pmr::vector<std::string_view> & entries_out) const
+    { m_history.copySnapshot(text_out, entries_out); }
     [[nodiscard]] InputState copyState(std::string_view prompt) const;
 private:
     void assignInputText(std::string_view text) noexcept;
@@ -44,6 +49,7 @@ private:
     std::pmr::string m_draft;
     std::size_t m_cursor = 0;
     StringRing m_history;
+    std::uint64_t m_history_revision = 0;
     std::optional<std::size_t> m_history_index {};
 };
 

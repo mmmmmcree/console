@@ -64,12 +64,14 @@ using lcf::console::CompletionContext;
 using lcf::console::CompletionCandidate;
 using lcf::console::CompletionResult;
 using lcf::console::ConsoleSnapshot;
+using lcf::console::HistoryBufferCapacity;
 using lcf::console::ReadBufferCapacity;
 using lcf::console::StorageRequirements;
 using lcf::console::storage_requirements_of;
 using lcf::console::operator+;
 
 using lcf::console::ConsoleOptions;
+using lcf::console::HistoryBuffer;
 using lcf::console::ReadBuffer;
 using lcf::console::Console;
 using lcf::console::make_console;

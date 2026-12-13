@@ -69,6 +69,9 @@ public:
     [[nodiscard]] std::size_t size() const noexcept { return m_count; }
     [[nodiscard]] bool empty() const noexcept { return m_count == 0u; }
     [[nodiscard]] std::size_t getStorageCapacityBytes() const noexcept { return m_storage.size(); }
+    [[nodiscard]] HistoryBufferCapacity getCapacity() const noexcept
+    { return {.m_max_entries = m_slots.size(), .m_text_buffer_bytes = m_storage.size()}; }
+    void copySnapshot(std::pmr::vector<char> & text_out, std::pmr::vector<std::string_view> & entries_out) const;
 private:
     std::pmr::vector<char> m_storage;
     std::pmr::vector<Slot> m_slots;

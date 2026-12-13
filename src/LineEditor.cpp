@@ -75,6 +75,7 @@ void LineEditor::pushHistory(std::string_view line) noexcept
     const std::string_view clipped = truncate_utf8(line, m_history.getStorageCapacityBytes());
     if (clipped.empty()) { return; }
     m_history.push(clipped);
+    ++m_history_revision;
 }
 
 void LineEditor::applyAction(EditAction action) noexcept
