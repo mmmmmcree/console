@@ -26,24 +26,48 @@
       "name" : "clang-minsizerel"
     },
     {
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Darwin",
+        "type" : "notEquals"
+      },
       "configuration" : "Debug",
       "configurePreset" : "clang-modules",
       "displayName" : "Clang (Modules) - Debug",
       "name" : "clang-modules-debug"
     },
     {
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Darwin",
+        "type" : "notEquals"
+      },
       "configuration" : "Release",
       "configurePreset" : "clang-modules",
       "displayName" : "Clang (Modules) - Release",
       "name" : "clang-modules-release"
     },
     {
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Darwin",
+        "type" : "notEquals"
+      },
       "configuration" : "RelWithDebInfo",
       "configurePreset" : "clang-modules",
       "displayName" : "Clang (Modules) - RelWithDebInfo",
       "name" : "clang-modules-relwithdebinfo"
     },
     {
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Darwin",
+        "type" : "notEquals"
+      },
       "configuration" : "MinSizeRel",
       "configurePreset" : "clang-modules",
       "displayName" : "Clang (Modules) - MinSizeRel",
@@ -225,6 +249,12 @@
       {
         "LCF_CONSOLE_USE_MODULES" : "ON"
       },
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Darwin",
+        "type" : "notEquals"
+      },
       "description" : "LLVM Clang (clang++) with C++ named modules",
       "displayName" : "Clang (Modules)",
       "inherits" : "clang",
@@ -297,164 +327,148 @@
   "testPresets" : 
   [
     {
-      "configuration" : "Debug",
-      "configurePreset" : "clang",
-      "displayName" : "Clang - Debug",
-      "name" : "clang-debug",
+      "hidden" : true,
+      "name" : "test-base",
       "output" : 
       {
         "outputOnFailure" : true
       }
+    },
+    {
+      "configuration" : "Debug",
+      "configurePreset" : "clang",
+      "displayName" : "Clang - Debug",
+      "inherits" : "test-base",
+      "name" : "clang-debug"
     },
     {
       "configuration" : "Release",
       "configurePreset" : "clang",
       "displayName" : "Clang - Release",
-      "name" : "clang-release",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "clang-release"
     },
     {
       "configuration" : "RelWithDebInfo",
       "configurePreset" : "clang",
       "displayName" : "Clang - RelWithDebInfo",
-      "name" : "clang-relwithdebinfo",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "clang-relwithdebinfo"
     },
     {
       "configuration" : "MinSizeRel",
       "configurePreset" : "clang",
       "displayName" : "Clang - MinSizeRel",
-      "name" : "clang-minsizerel",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "clang-minsizerel"
     },
     {
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Darwin",
+        "type" : "notEquals"
+      },
       "configuration" : "Debug",
       "configurePreset" : "clang-modules",
       "displayName" : "Clang (Modules) - Debug",
-      "name" : "clang-modules-debug",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "clang-modules-debug"
     },
     {
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Darwin",
+        "type" : "notEquals"
+      },
       "configuration" : "Release",
       "configurePreset" : "clang-modules",
       "displayName" : "Clang (Modules) - Release",
-      "name" : "clang-modules-release",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "clang-modules-release"
     },
     {
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Darwin",
+        "type" : "notEquals"
+      },
       "configuration" : "RelWithDebInfo",
       "configurePreset" : "clang-modules",
       "displayName" : "Clang (Modules) - RelWithDebInfo",
-      "name" : "clang-modules-relwithdebinfo",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "clang-modules-relwithdebinfo"
     },
     {
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Darwin",
+        "type" : "notEquals"
+      },
       "configuration" : "MinSizeRel",
       "configurePreset" : "clang-modules",
       "displayName" : "Clang (Modules) - MinSizeRel",
-      "name" : "clang-modules-minsizerel",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "clang-modules-minsizerel"
     },
     {
       "configuration" : "Debug",
       "configurePreset" : "gcc",
       "displayName" : "GCC - Debug",
-      "name" : "gcc-debug",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "gcc-debug"
     },
     {
       "configuration" : "Release",
       "configurePreset" : "gcc",
       "displayName" : "GCC - Release",
-      "name" : "gcc-release",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "gcc-release"
     },
     {
       "configuration" : "RelWithDebInfo",
       "configurePreset" : "gcc",
       "displayName" : "GCC - RelWithDebInfo",
-      "name" : "gcc-relwithdebinfo",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "gcc-relwithdebinfo"
     },
     {
       "configuration" : "MinSizeRel",
       "configurePreset" : "gcc",
       "displayName" : "GCC - MinSizeRel",
-      "name" : "gcc-minsizerel",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "gcc-minsizerel"
     },
     {
       "configuration" : "Debug",
       "configurePreset" : "gcc-modules",
       "displayName" : "GCC (Modules) - Debug",
-      "name" : "gcc-modules-debug",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "gcc-modules-debug"
     },
     {
       "configuration" : "Release",
       "configurePreset" : "gcc-modules",
       "displayName" : "GCC (Modules) - Release",
-      "name" : "gcc-modules-release",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "gcc-modules-release"
     },
     {
       "configuration" : "RelWithDebInfo",
       "configurePreset" : "gcc-modules",
       "displayName" : "GCC (Modules) - RelWithDebInfo",
-      "name" : "gcc-modules-relwithdebinfo",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "gcc-modules-relwithdebinfo"
     },
     {
       "configuration" : "MinSizeRel",
       "configurePreset" : "gcc-modules",
       "displayName" : "GCC (Modules) - MinSizeRel",
-      "name" : "gcc-modules-minsizerel",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "gcc-modules-minsizerel"
     },
     {
       "condition" : 
@@ -466,11 +480,8 @@
       "configuration" : "Debug",
       "configurePreset" : "msvc",
       "displayName" : "MSVC - Debug",
-      "name" : "msvc-debug",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "msvc-debug"
     },
     {
       "condition" : 
@@ -482,11 +493,8 @@
       "configuration" : "Release",
       "configurePreset" : "msvc",
       "displayName" : "MSVC - Release",
-      "name" : "msvc-release",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "msvc-release"
     },
     {
       "condition" : 
@@ -498,11 +506,8 @@
       "configuration" : "RelWithDebInfo",
       "configurePreset" : "msvc",
       "displayName" : "MSVC - RelWithDebInfo",
-      "name" : "msvc-relwithdebinfo",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "msvc-relwithdebinfo"
     },
     {
       "condition" : 
@@ -514,11 +519,8 @@
       "configuration" : "MinSizeRel",
       "configurePreset" : "msvc",
       "displayName" : "MSVC - MinSizeRel",
-      "name" : "msvc-minsizerel",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "msvc-minsizerel"
     },
     {
       "condition" : 
@@ -530,11 +532,8 @@
       "configuration" : "Debug",
       "configurePreset" : "msvc-modules",
       "displayName" : "MSVC (Modules) - Debug",
-      "name" : "msvc-modules-debug",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "msvc-modules-debug"
     },
     {
       "condition" : 
@@ -546,11 +545,8 @@
       "configuration" : "Release",
       "configurePreset" : "msvc-modules",
       "displayName" : "MSVC (Modules) - Release",
-      "name" : "msvc-modules-release",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "msvc-modules-release"
     },
     {
       "condition" : 
@@ -562,11 +558,8 @@
       "configuration" : "RelWithDebInfo",
       "configurePreset" : "msvc-modules",
       "displayName" : "MSVC (Modules) - RelWithDebInfo",
-      "name" : "msvc-modules-relwithdebinfo",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "msvc-modules-relwithdebinfo"
     },
     {
       "condition" : 
@@ -578,11 +571,8 @@
       "configuration" : "MinSizeRel",
       "configurePreset" : "msvc-modules",
       "displayName" : "MSVC (Modules) - MinSizeRel",
-      "name" : "msvc-modules-minsizerel",
-      "output" : 
-      {
-        "outputOnFailure" : true
-      }
+      "inherits" : "test-base",
+      "name" : "msvc-modules-minsizerel"
     }
   ],
   "version" : 6

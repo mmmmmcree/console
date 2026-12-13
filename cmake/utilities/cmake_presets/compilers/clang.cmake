@@ -5,5 +5,6 @@ lcf_cmake_preset_compiler(clang
     C_COMPILER clang
     CXX_COMPILER clang++
     SUPPORTS_MODULES
+    MODULES_EXCLUDE_HOST_SYSTEM Darwin
     CONFIGURATIONS Debug Release RelWithDebInfo MinSizeRel
 )
