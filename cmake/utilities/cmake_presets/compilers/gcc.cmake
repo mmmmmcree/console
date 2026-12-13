@@ -4,5 +4,6 @@ lcf_cmake_preset_compiler(gcc
     GENERATOR "Ninja Multi-Config"
     C_COMPILER gcc
     CXX_COMPILER g++
+    SUPPORTS_MODULES
     CONFIGURATIONS Debug Release RelWithDebInfo MinSizeRel
 )

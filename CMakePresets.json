@@ -27,6 +27,30 @@
     },
     {
       "configuration" : "Debug",
+      "configurePreset" : "clang-modules",
+      "displayName" : "Clang (Modules) - Debug",
+      "name" : "clang-modules-debug"
+    },
+    {
+      "configuration" : "Release",
+      "configurePreset" : "clang-modules",
+      "displayName" : "Clang (Modules) - Release",
+      "name" : "clang-modules-release"
+    },
+    {
+      "configuration" : "RelWithDebInfo",
+      "configurePreset" : "clang-modules",
+      "displayName" : "Clang (Modules) - RelWithDebInfo",
+      "name" : "clang-modules-relwithdebinfo"
+    },
+    {
+      "configuration" : "MinSizeRel",
+      "configurePreset" : "clang-modules",
+      "displayName" : "Clang (Modules) - MinSizeRel",
+      "name" : "clang-modules-minsizerel"
+    },
+    {
+      "configuration" : "Debug",
       "configurePreset" : "gcc",
       "displayName" : "GCC - Debug",
       "name" : "gcc-debug"
@@ -48,6 +72,30 @@
       "configurePreset" : "gcc",
       "displayName" : "GCC - MinSizeRel",
       "name" : "gcc-minsizerel"
+    },
+    {
+      "configuration" : "Debug",
+      "configurePreset" : "gcc-modules",
+      "displayName" : "GCC (Modules) - Debug",
+      "name" : "gcc-modules-debug"
+    },
+    {
+      "configuration" : "Release",
+      "configurePreset" : "gcc-modules",
+      "displayName" : "GCC (Modules) - Release",
+      "name" : "gcc-modules-release"
+    },
+    {
+      "configuration" : "RelWithDebInfo",
+      "configurePreset" : "gcc-modules",
+      "displayName" : "GCC (Modules) - RelWithDebInfo",
+      "name" : "gcc-modules-relwithdebinfo"
+    },
+    {
+      "configuration" : "MinSizeRel",
+      "configurePreset" : "gcc-modules",
+      "displayName" : "GCC (Modules) - MinSizeRel",
+      "name" : "gcc-modules-minsizerel"
     },
     {
       "condition" : 
@@ -96,6 +144,54 @@
       "configurePreset" : "msvc",
       "displayName" : "MSVC - MinSizeRel",
       "name" : "msvc-minsizerel"
+    },
+    {
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Windows",
+        "type" : "equals"
+      },
+      "configuration" : "Debug",
+      "configurePreset" : "msvc-modules",
+      "displayName" : "MSVC (Modules) - Debug",
+      "name" : "msvc-modules-debug"
+    },
+    {
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Windows",
+        "type" : "equals"
+      },
+      "configuration" : "Release",
+      "configurePreset" : "msvc-modules",
+      "displayName" : "MSVC (Modules) - Release",
+      "name" : "msvc-modules-release"
+    },
+    {
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Windows",
+        "type" : "equals"
+      },
+      "configuration" : "RelWithDebInfo",
+      "configurePreset" : "msvc-modules",
+      "displayName" : "MSVC (Modules) - RelWithDebInfo",
+      "name" : "msvc-modules-relwithdebinfo"
+    },
+    {
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Windows",
+        "type" : "equals"
+      },
+      "configuration" : "MinSizeRel",
+      "configurePreset" : "msvc-modules",
+      "displayName" : "MSVC (Modules) - MinSizeRel",
+      "name" : "msvc-modules-minsizerel"
     }
   ],
   "cmakeMinimumRequired" : 
@@ -127,6 +223,16 @@
     {
       "cacheVariables" : 
       {
+        "LCF_CONSOLE_USE_MODULES" : "ON"
+      },
+      "description" : "LLVM Clang (clang++) with C++ named modules",
+      "displayName" : "Clang (Modules)",
+      "inherits" : "clang",
+      "name" : "clang-modules"
+    },
+    {
+      "cacheVariables" : 
+      {
         "CMAKE_CONFIGURATION_TYPES" : "Debug;Release;RelWithDebInfo;MinSizeRel",
         "CMAKE_CXX_COMPILER" : "g++",
         "CMAKE_C_COMPILER" : "gcc"
@@ -136,6 +242,16 @@
       "generator" : "Ninja Multi-Config",
       "inherits" : "base",
       "name" : "gcc"
+    },
+    {
+      "cacheVariables" : 
+      {
+        "LCF_CONSOLE_USE_MODULES" : "ON"
+      },
+      "description" : "GNU Compiler Collection (g++) with C++ named modules",
+      "displayName" : "GCC (Modules)",
+      "inherits" : "gcc",
+      "name" : "gcc-modules"
     },
     {
       "architecture" : 
@@ -160,6 +276,22 @@
       "generator" : "Ninja Multi-Config",
       "inherits" : "base",
       "name" : "msvc"
+    },
+    {
+      "cacheVariables" : 
+      {
+        "LCF_CONSOLE_USE_MODULES" : "ON"
+      },
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Windows",
+        "type" : "equals"
+      },
+      "description" : "Visual C++ (cl, x64) with C++ named modules",
+      "displayName" : "MSVC (Modules)",
+      "inherits" : "msvc",
+      "name" : "msvc-modules"
     }
   ],
   "testPresets" : 
@@ -206,6 +338,46 @@
     },
     {
       "configuration" : "Debug",
+      "configurePreset" : "clang-modules",
+      "displayName" : "Clang (Modules) - Debug",
+      "name" : "clang-modules-debug",
+      "output" : 
+      {
+        "outputOnFailure" : true
+      }
+    },
+    {
+      "configuration" : "Release",
+      "configurePreset" : "clang-modules",
+      "displayName" : "Clang (Modules) - Release",
+      "name" : "clang-modules-release",
+      "output" : 
+      {
+        "outputOnFailure" : true
+      }
+    },
+    {
+      "configuration" : "RelWithDebInfo",
+      "configurePreset" : "clang-modules",
+      "displayName" : "Clang (Modules) - RelWithDebInfo",
+      "name" : "clang-modules-relwithdebinfo",
+      "output" : 
+      {
+        "outputOnFailure" : true
+      }
+    },
+    {
+      "configuration" : "MinSizeRel",
+      "configurePreset" : "clang-modules",
+      "displayName" : "Clang (Modules) - MinSizeRel",
+      "name" : "clang-modules-minsizerel",
+      "output" : 
+      {
+        "outputOnFailure" : true
+      }
+    },
+    {
+      "configuration" : "Debug",
       "configurePreset" : "gcc",
       "displayName" : "GCC - Debug",
       "name" : "gcc-debug",
@@ -239,6 +411,46 @@
       "configurePreset" : "gcc",
       "displayName" : "GCC - MinSizeRel",
       "name" : "gcc-minsizerel",
+      "output" : 
+      {
+        "outputOnFailure" : true
+      }
+    },
+    {
+      "configuration" : "Debug",
+      "configurePreset" : "gcc-modules",
+      "displayName" : "GCC (Modules) - Debug",
+      "name" : "gcc-modules-debug",
+      "output" : 
+      {
+        "outputOnFailure" : true
+      }
+    },
+    {
+      "configuration" : "Release",
+      "configurePreset" : "gcc-modules",
+      "displayName" : "GCC (Modules) - Release",
+      "name" : "gcc-modules-release",
+      "output" : 
+      {
+        "outputOnFailure" : true
+      }
+    },
+    {
+      "configuration" : "RelWithDebInfo",
+      "configurePreset" : "gcc-modules",
+      "displayName" : "GCC (Modules) - RelWithDebInfo",
+      "name" : "gcc-modules-relwithdebinfo",
+      "output" : 
+      {
+        "outputOnFailure" : true
+      }
+    },
+    {
+      "configuration" : "MinSizeRel",
+      "configurePreset" : "gcc-modules",
+      "displayName" : "GCC (Modules) - MinSizeRel",
+      "name" : "gcc-modules-minsizerel",
       "output" : 
       {
         "outputOnFailure" : true
@@ -303,6 +515,70 @@
       "configurePreset" : "msvc",
       "displayName" : "MSVC - MinSizeRel",
       "name" : "msvc-minsizerel",
+      "output" : 
+      {
+        "outputOnFailure" : true
+      }
+    },
+    {
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Windows",
+        "type" : "equals"
+      },
+      "configuration" : "Debug",
+      "configurePreset" : "msvc-modules",
+      "displayName" : "MSVC (Modules) - Debug",
+      "name" : "msvc-modules-debug",
+      "output" : 
+      {
+        "outputOnFailure" : true
+      }
+    },
+    {
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Windows",
+        "type" : "equals"
+      },
+      "configuration" : "Release",
+      "configurePreset" : "msvc-modules",
+      "displayName" : "MSVC (Modules) - Release",
+      "name" : "msvc-modules-release",
+      "output" : 
+      {
+        "outputOnFailure" : true
+      }
+    },
+    {
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Windows",
+        "type" : "equals"
+      },
+      "configuration" : "RelWithDebInfo",
+      "configurePreset" : "msvc-modules",
+      "displayName" : "MSVC (Modules) - RelWithDebInfo",
+      "name" : "msvc-modules-relwithdebinfo",
+      "output" : 
+      {
+        "outputOnFailure" : true
+      }
+    },
+    {
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Windows",
+        "type" : "equals"
+      },
+      "configuration" : "MinSizeRel",
+      "configurePreset" : "msvc-modules",
+      "displayName" : "MSVC (Modules) - MinSizeRel",
+      "name" : "msvc-modules-minsizerel",
       "output" : 
       {
         "outputOnFailure" : true

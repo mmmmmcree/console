@@ -7,5 +7,6 @@ lcf_cmake_preset_compiler(msvc
     HOST_SYSTEM Windows
     ARCHITECTURE x64
     ARCHITECTURE_STRATEGY external
+    SUPPORTS_MODULES
     CONFIGURATIONS Debug Release RelWithDebInfo MinSizeRel
 )

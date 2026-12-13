@@ -1,6 +1,5 @@
-#include "library_under_test.h"
-
 #if !LCF_TEST_USE_MODULES
+    #include "library_under_test.h"
     #include <console/error.h>
     #include <console/utils/color.h>
     #include <console/utils/storage.h>
@@ -24,6 +23,10 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+
+#if LCF_TEST_USE_MODULES
+    #include "library_under_test.h"
+#endif
 
 namespace con = lcf::console;
 namespace stdr = std::ranges;
