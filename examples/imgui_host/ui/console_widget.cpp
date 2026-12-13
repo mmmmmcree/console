@@ -122,10 +122,10 @@ constexpr con::Rgb stream_fallback_rgb(con::StreamKind stream_kind) noexcept
     return k_fallbacks[std::to_underlying(stream_kind)];
 }
 
-ImVec4 resolve_run_color(const con::StyledRun & run, con::StreamKind stream_kind) noexcept
+ImVec4 resolve_segment_color(const con::TextSegment & segment, con::StreamKind stream_kind) noexcept
 {
-    const con::Rgb rgb = con::resolve_rgb(run.getStyle().getForeground(), stream_fallback_rgb(stream_kind));
-    const float alpha = run.getStyle().isDim() ? k_dim_alpha : k_opaque_alpha;
+    const con::Rgb rgb = con::resolve_rgb(segment.getStyle().getForeground(), stream_fallback_rgb(stream_kind));
+    const float alpha = segment.getStyle().isDim() ? k_dim_alpha : k_opaque_alpha;
     return ImVec4(
         static_cast<float>(rgb.getR()) / k_rgb_channel_max,
         static_cast<float>(rgb.getG()) / k_rgb_channel_max,
@@ -138,29 +138,29 @@ bool contains_case_insensitive(std::string_view haystack, std::string_view needl
     return stdr::contains_subrange(haystack, needle, {}, ascii_to_lower, ascii_to_lower);
 }
 
-void draw_styled_run(const con::StyledRun & run, con::StreamKind stream_kind)
+void draw_text_segment(const con::TextSegment & segment, con::StreamKind stream_kind)
 {
-    ImGui::PushStyleColor(ImGuiCol_Text, resolve_run_color(run, stream_kind));
-    const std::string_view text = run.getText();
+    ImGui::PushStyleColor(ImGuiCol_Text, resolve_segment_color(segment, stream_kind));
+    const std::string_view text = segment.getText();
     ImGui::TextUnformatted(text.data(), text.data() + text.size());
     ImGui::PopStyleColor();
 }
 
 void draw_styled_line(const con::StyledLine & line)
 {
-    const std::span<const con::StyledRun> runs = line.getRuns();
-    if (runs.empty()) { ImGui::TextUnformatted(""); return; }
-    draw_styled_run(runs.front(), line.getStreamKind());
-    for (const con::StyledRun & run : runs.subspan(1u)) {
+    const std::span<const con::TextSegment> segments = line.getSegments();
+    if (segments.empty()) { ImGui::TextUnformatted(""); return; }
+    draw_text_segment(segments.front(), line.getStreamKind());
+    for (const con::TextSegment & segment : segments.subspan(1u)) {
         ImGui::SameLine(0.0f, 0.0f);
-        draw_styled_run(run, line.getStreamKind());
+        draw_text_segment(segment, line.getStreamKind());
     }
 }
 
 bool line_matches_filter(const con::StyledLine & line, std::string_view filter, std::string & scratch)
 {
     scratch.clear();
-    for (const con::StyledRun & run : line.getRuns()) { scratch.append(run.getText()); }
+    for (const con::TextSegment & segment : line.getSegments()) { scratch.append(segment.getText()); }
     return contains_case_insensitive(scratch, filter);
 }
 

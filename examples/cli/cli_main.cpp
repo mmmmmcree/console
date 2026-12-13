@@ -35,8 +35,8 @@ void print_new_lines(const con::Console & console, con::ReadBuffer & read_buffer
     if (not updated or not *updated) { return; }
     for (const con::StyledLine & line : read_buffer) {
         if (last_printed_seq and line.getSequence() <= *last_printed_seq) { continue; }
-        for (const con::StyledRun & run : line.getRuns()) {
-            std::cout << run.getText();
+        for (const con::TextSegment & segment : line.getSegments()) {
+            std::cout << segment.getText();
         }
         std::cout << '\n';
         last_printed_seq = line.getSequence();

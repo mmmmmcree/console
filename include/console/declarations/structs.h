@@ -89,11 +89,11 @@ struct TextStyle
     TextStyleFlags m_flags = TextStyleFlags::eNone;
 };
 
-struct StyledRun
+struct TextSegment
 {
     constexpr std::string_view getText() const noexcept { return m_text; }
     constexpr TextStyle getStyle() const noexcept { return m_style; }
-    constexpr bool operator==(const StyledRun &) const noexcept = default;
+    constexpr bool operator==(const TextSegment &) const noexcept = default;
 
     std::string_view m_text {};
     TextStyle m_style {};
@@ -103,11 +103,11 @@ struct StyledLine
 {
     constexpr std::uint64_t getSequence() const noexcept { return m_sequence; }
     constexpr StreamKind getStreamKind() const noexcept { return m_stream_kind; }
-    constexpr std::span<const StyledRun> getRuns() const noexcept { return m_runs; }
+    constexpr std::span<const TextSegment> getSegments() const noexcept { return m_segments; }
 
     std::uint64_t m_sequence = 0;
     StreamKind m_stream_kind = StreamKind::eStdout;
-    std::span<const StyledRun> m_runs {};
+    std::span<const TextSegment> m_segments {};
 };
 
 struct InputState
@@ -190,12 +190,12 @@ struct ConsoleSnapshot
 struct ReadBufferCapacity
 {
     constexpr std::size_t getMaxLines() const noexcept { return m_max_lines; }
-    constexpr std::size_t getMaxRuns() const noexcept { return m_max_runs; }
+    constexpr std::size_t getMaxSegments() const noexcept { return m_max_segments; }
     constexpr std::size_t getTextBufferBytes() const noexcept { return m_text_buffer_bytes; }
     constexpr bool operator==(const ReadBufferCapacity &) const noexcept = default;
 
     std::size_t m_max_lines = 0;
-    std::size_t m_max_runs = 0;
+    std::size_t m_max_segments = 0;
     std::size_t m_text_buffer_bytes = 0;
 };
 

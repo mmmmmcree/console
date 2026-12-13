@@ -35,7 +35,7 @@ public:
     explicit ReadBuffer(std::pmr::memory_resource & resource) noexcept :
         m_resource_p(std::addressof(resource)),
         m_text(m_resource_p),
-        m_runs(m_resource_p),
+        m_segments(m_resource_p),
         m_lines(m_resource_p) {}
     ReadBuffer(const ReadBuffer &) = delete;
     ReadBuffer & operator=(const ReadBuffer &) = delete;
@@ -45,7 +45,7 @@ public:
         m_revision(std::exchange(other.m_revision, 0u)),
         m_total_line_count(std::exchange(other.m_total_line_count, 0u)),
         m_text(std::move(other.m_text)),
-        m_runs(std::move(other.m_runs)),
+        m_segments(std::move(other.m_segments)),
         m_lines(std::move(other.m_lines)) {}
     LCF_CONSOLE_API ReadBuffer & operator=(ReadBuffer && other) noexcept;
 public:
@@ -56,7 +56,7 @@ public:
         m_revision = 0u;
         m_total_line_count = 0u;
         m_lines.clear();
-        m_runs.clear();
+        m_segments.clear();
         m_text.clear();
     }
 public:
@@ -84,7 +84,7 @@ private:
     std::uint64_t m_revision = 0;
     std::uint64_t m_total_line_count = 0;
     std::pmr::vector<char> m_text;
-    std::pmr::vector<StyledRun> m_runs;
+    std::pmr::vector<TextSegment> m_segments;
     std::pmr::vector<StyledLine> m_lines;
 };
 

@@ -47,7 +47,7 @@ static_assert(not can_query_storage<con::HistoryBuffer, con::ConsoleOptions> and
 static_assert(not can_query_storage<con::ReadBuffer, con::HistoryBufferCapacity> and not can_query_storage<char, con::HistoryBufferCapacity>);
 static_assert(not can_query_storage<char, con::ConsoleOptions> and not can_query_storage<char, con::ReadBufferCapacity>);
 static_assert(con::storage_requirements_of<char>(1024).getSizeBytes() == 1024u);
-static_assert(con::storage_requirements_of<con::StyledRun>().getSizeBytes() == sizeof(con::StyledRun));
+static_assert(con::storage_requirements_of<con::TextSegment>().getSizeBytes() == sizeof(con::TextSegment));
 
 class CountingResource final : public std::pmr::memory_resource
 {
@@ -90,7 +90,7 @@ bool wait_for_condition(auto && pred, std::chrono::milliseconds timeout = std::c
 std::string join_line_text(const con::StyledLine & line)
 {
     std::string text;
-    for (const auto & run : line.getRuns()) { text.append(run.getText()); }
+    for (const auto & segment : line.getSegments()) { text.append(segment.getText()); }
     return text;
 }
 
@@ -113,7 +113,7 @@ TEST(PublicApi, ConceptsColorPaletteAndOptions)
     static_assert(not stdr::borrowed_range<con::HistoryBuffer>);
     static_assert(std::is_aggregate_v<con::Rgb>);
     static_assert(std::is_aggregate_v<con::TextStyle>);
-    static_assert(std::is_aggregate_v<con::StyledRun>);
+    static_assert(std::is_aggregate_v<con::TextSegment>);
     static_assert(std::is_aggregate_v<con::StyledLine>);
     static_assert(std::is_aggregate_v<con::InputState>);
     static_assert(std::is_aggregate_v<con::CompletionContext>);
@@ -194,7 +194,7 @@ TEST(Error, CustomErrorCategoryAndCodes)
 TEST(Memory, RejectsUnrepresentableSizes)
 {
     constexpr auto huge = std::numeric_limits<std::size_t>::max();
-    for (const auto & options : {con::ConsoleOptions {}.setMaxRuns(huge), con::ConsoleOptions {}.setTextBufferBytes(huge),
+    for (const auto & options : {con::ConsoleOptions {}.setMaxSegments(huge), con::ConsoleOptions {}.setTextBufferBytes(huge),
                                 con::ConsoleOptions {}.setMaxInputBytes(huge), con::ConsoleOptions {}.setHistoryCapacity(huge)}) {
         const auto result = con::make_console(options);
         ASSERT_FALSE(result);
@@ -212,14 +212,14 @@ TEST(ReadBuffer, GrowingStoragePreservesViews)
     ASSERT_EQ(console->readLines(snapshot), true);
     EXPECT_FALSE(snapshot.reserve(console->getReadBufferCapacity()));
     EXPECT_EQ(console->readLines(snapshot), false);
-    ASSERT_EQ(snapshot.front().getRuns().size(), 2u);
-    EXPECT_EQ(snapshot.front().getRuns()[1].getText(), "two");
-    EXPECT_TRUE(snapshot.back().getRuns().empty());
+    ASSERT_EQ(snapshot.front().getSegments().size(), 2u);
+    EXPECT_EQ(snapshot.front().getSegments()[1].getText(), "two");
+    EXPECT_TRUE(snapshot.back().getSegments().empty());
 }
 
 TEST(ReadBuffer, AllocationFailureReturnsErrorCode)
 {
-    auto console = con::make_console(con::ConsoleOptions {}.setMaxLines(16).setMaxRuns(32).setTextBufferBytes(1024));
+    auto console = con::make_console(con::ConsoleOptions {}.setMaxLines(16).setMaxSegments(32).setTextBufferBytes(1024));
     ASSERT_TRUE(console);
     console->writeLine(con::StreamKind::eStdout, std::string(512u, 'x'));
 
@@ -340,7 +340,7 @@ TEST(LineEditor, ReentrantSubmissionPreservesLongInput)
 TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
 {
     con::ConsoleOptions console_options;
-    console_options.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(8192).setHistoryCapacity(16).setMaxInputBytes(1024).setSubmittedQueueCapacity(16);
+    console_options.setMaxLines(64).setMaxSegments(256).setTextBufferBytes(8192).setHistoryCapacity(16).setMaxInputBytes(1024).setSubmittedQueueCapacity(16);
 
     const auto read_buffer_capacity = console_options.getReadBufferCapacity();
     const auto req = con::storage_requirements_of<con::Console>(console_options) +
@@ -382,7 +382,7 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
     EXPECT_EQ(console.readLines(read_buffer), false);
     std::size_t visited = 0;
     for (const auto & line : read_buffer) {
-        visited += line.getRuns().size();
+        visited += line.getSegments().size();
     }
     std::size_t reversed_count = 0;
     for (const auto & line : read_buffer | stdv::reverse) {
@@ -423,7 +423,7 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
     EXPECT_EQ(join_line_text(read_buf[0]), "RGB plain");
     EXPECT_EQ(join_line_text(read_buf[1]), "Loading 100%");
 
-    const auto line0_styles = read_buf[0].getRuns() | stdv::transform(&con::StyledRun::getStyle) | stdr::to<std::vector>();
+    const auto line0_styles = read_buf[0].getSegments() | stdv::transform(&con::TextSegment::getStyle) | stdr::to<std::vector>();
     ASSERT_EQ(line0_styles.size(), 2u);
     EXPECT_TRUE(line0_styles[0].isBold());
     EXPECT_EQ(line0_styles[0].getForeground(), con::Color(12u, 34u, 56u));
@@ -431,8 +431,8 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
 
     // Verify random access, reverse view, move stability, and lock-free mutation during read.
     {
-        EXPECT_EQ(read_buf.front().getRuns().front().getText(), "RGB");
-        EXPECT_EQ(read_buf.back().getRuns().back().getText(), "Loading 100%");
+        EXPECT_EQ(read_buf.front().getSegments().front().getText(), "RGB");
+        EXPECT_EQ(read_buf.back().getSegments().back().getText(), "Loading 100%");
         const auto rev_seqs = read_buf | stdv::reverse | stdv::transform(&con::StyledLine::getSequence) | stdr::to<std::vector>();
         ASSERT_EQ(rev_seqs.size(), 2u);
         EXPECT_GT(rev_seqs[0], rev_seqs[1]);
@@ -440,11 +440,11 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
         con::ReadBuffer moved_buf;
         moved_buf = std::move(read_buf);
         ASSERT_EQ(moved_buf.size(), 2u);
-        EXPECT_EQ(moved_buf.front().getRuns().front().getText(), "RGB");
+        EXPECT_EQ(moved_buf.front().getSegments().front().getText(), "RGB");
         // Mutating console while holding moved_buf must not deadlock or disturb the detached snapshot.
         console.writeLine(con::StreamKind::eStdout, "concurrent-ok");
         EXPECT_EQ(moved_buf.size(), 2u);
-        EXPECT_EQ(moved_buf.back().getRuns().back().getText(), "Loading 100%");
+        EXPECT_EQ(moved_buf.back().getSegments().back().getText(), "Loading 100%");
         EXPECT_EQ(console.readLines(moved_buf), true);
         EXPECT_EQ(moved_buf.size(), 3u);
     }
@@ -462,8 +462,8 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
     ASSERT_EQ(read_buf.size(), 1u);
     EXPECT_EQ(join_line_text(read_buf[0]), "ABCDE");
 
-    const auto sgr_styles = read_buf[0].getRuns() | stdv::transform(&con::StyledRun::getStyle) | stdr::to<std::vector>();
-    ASSERT_EQ(sgr_styles.size(), 4u); // D and E share default style and coalesce into one run.
+    const auto sgr_styles = read_buf[0].getSegments() | stdv::transform(&con::TextSegment::getStyle) | stdr::to<std::vector>();
+    ASSERT_EQ(sgr_styles.size(), 4u); // D and E share default style and coalesce into one segment.
     EXPECT_TRUE(sgr_styles[0].isBold() and sgr_styles[0].isDim() and sgr_styles[0].isItalic());
     EXPECT_TRUE(sgr_styles[0].isUnderlined() and sgr_styles[0].isInverse() and sgr_styles[0].isStrikethrough());
     EXPECT_EQ(sgr_styles[0].getForeground(), con::Color {con::IndexedColor {1u}});
@@ -493,11 +493,11 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
     console.write(con::StreamKind::eStdout, "999mA\x1b[0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;31;32mB\x1b[32;mC");
     ASSERT_EQ(console.readLines(read_buf), true);
     ASSERT_EQ(read_buf.size(), 1u);
-    const auto runs = read_buf.front().getRuns();
-    ASSERT_EQ(runs.size(), 3u);
-    EXPECT_EQ(runs[0].getStyle().getForeground(), con::Color {con::IndexedColor {255u}});
-    EXPECT_EQ(runs[1].getStyle().getForeground(), con::Color {con::IndexedColor {1u}});
-    EXPECT_TRUE(runs[2].getStyle().getForeground().isDefault());
+    const auto segments = read_buf.front().getSegments();
+    ASSERT_EQ(segments.size(), 3u);
+    EXPECT_EQ(segments[0].getStyle().getForeground(), con::Color {con::IndexedColor {255u}});
+    EXPECT_EQ(segments[1].getStyle().getForeground(), con::Color {con::IndexedColor {1u}});
+    EXPECT_TRUE(segments[2].getStyle().getForeground().isDefault());
 }
 
 TEST(LineEditor, Utf8NavigationActionsHistoryAndRangeReplace)
@@ -680,7 +680,7 @@ TEST(ExtensionProtocols, CompletionHistoryPromptAndInterrupt)
 
     // Prompt growth beyond fixed PMR budget reports errc::allocation_failed without throwing.
     con::ConsoleOptions tight_options {};
-    tight_options.setMaxLines(8).setMaxRuns(16).setTextBufferBytes(256).setHistoryCapacity(4).setMaxInputBytes(64).setSubmittedQueueCapacity(4);
+    tight_options.setMaxLines(8).setMaxSegments(16).setTextBufferBytes(256).setHistoryCapacity(4).setMaxInputBytes(64).setSubmittedQueueCapacity(4);
     const auto req = con::storage_requirements_of<con::Console>(tight_options);
     std::vector<std::byte> storage(req.getSizeBytes());
     std::pmr::monotonic_buffer_resource mono {storage.data(), storage.size(), std::pmr::null_memory_resource()};
@@ -818,7 +818,7 @@ TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
 TEST(IoRedirect, ExternalDriverThreadDrainsHighVolumeFloodNoDeadlock)
 {
     con::ConsoleOptions console_options;
-    console_options.setMaxLines(64).setMaxRuns(256).setTextBufferBytes(16384).addFlags(con::ConsoleFlags::eNoHostOutput);
+    console_options.setMaxLines(64).setMaxSegments(256).setTextBufferBytes(16384).addFlags(con::ConsoleFlags::eNoHostOutput);
     auto expected_console = con::make_console(std::move(console_options));
     ASSERT_TRUE(expected_console.has_value());
     auto console = std::move(*expected_console);

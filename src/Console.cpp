@@ -143,7 +143,7 @@ std::atomic<std::uint64_t> g_next_console_id {1};
 constexpr bool has_valid_options(const ConsoleOptions & options) noexcept
 {
     constexpr auto fits = [](std::size_t size) { return size > 0u and size <= UINT32_MAX; };
-    return fits(options.getMaxLines()) and fits(options.getMaxRuns()) and fits(options.getTextBufferBytes()) and
+    return fits(options.getMaxLines()) and fits(options.getMaxSegments()) and fits(options.getTextBufferBytes()) and
         fits(options.getMaxInputBytes()) and options.getHistoryCapacity() <= UINT32_MAX and
         options.getSubmittedQueueCapacity() <= UINT32_MAX and has_flags(StandardStreamFlags::eAll, options.getRedirectStreams());
 }
@@ -531,7 +531,7 @@ std::expected<bool, std::error_code> ConsoleImpl::readLines(ReadBuffer & target)
     const std::uint64_t current_rev = m_buffer.getRevision();
     if (target.m_source_id == m_instance_id and target.m_revision == current_rev) { return false; }
     try {
-        m_buffer.copySnapshot({target.m_text, target.m_runs, target.m_lines});
+        m_buffer.copySnapshot({target.m_text, target.m_segments, target.m_lines});
     } catch (...) {
         target.clear();
         return std::unexpected(make_error_code(errc::allocation_failed));

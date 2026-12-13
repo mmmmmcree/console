@@ -32,7 +32,7 @@ public:
 public:
     constexpr Self & setMaxLines(std::size_t max_lines) noexcept { m_max_lines = max_lines; return *this; }
     constexpr Self & setTextBufferBytes(std::size_t bytes) noexcept { m_text_buffer_bytes = bytes; return *this; }
-    constexpr Self & setMaxRuns(std::size_t max_runs) noexcept { m_max_runs = max_runs; return *this; }
+    constexpr Self & setMaxSegments(std::size_t max_segments) noexcept { m_max_segments = max_segments; return *this; }
     constexpr Self & setHistoryCapacity(std::size_t capacity) noexcept { m_history_capacity = capacity; return *this; }
     constexpr Self & setMaxInputBytes(std::size_t bytes) noexcept { m_max_input_bytes = bytes; return *this; }
     constexpr Self & setSubmittedQueueCapacity(std::size_t capacity) noexcept { m_submitted_queue_capacity = capacity; return *this; }
@@ -50,12 +50,12 @@ public:
 public:
     constexpr std::size_t getMaxLines() const noexcept { return m_max_lines; }
     constexpr std::size_t getTextBufferBytes() const noexcept { return m_text_buffer_bytes; }
-    constexpr std::size_t getMaxRuns() const noexcept { return m_max_runs; }
+    constexpr std::size_t getMaxSegments() const noexcept { return m_max_segments; }
     constexpr ReadBufferCapacity getReadBufferCapacity() const noexcept
     {
         return {
             .m_max_lines = m_max_lines,
-            .m_max_runs = m_max_runs,
+            .m_max_segments = m_max_segments,
             .m_text_buffer_bytes = m_text_buffer_bytes,
         };
     }
@@ -76,7 +76,7 @@ public:
 private:
     std::size_t m_max_lines = config::k_default_max_lines;
     std::size_t m_text_buffer_bytes = config::k_default_text_buffer_bytes;
-    std::size_t m_max_runs = config::k_default_max_runs;
+    std::size_t m_max_segments = config::k_default_max_segments;
     std::size_t m_history_capacity = config::k_default_history_capacity;
     std::size_t m_max_input_bytes = config::k_default_max_input_bytes;
     std::size_t m_submitted_queue_capacity = config::k_default_submitted_queue_capacity;

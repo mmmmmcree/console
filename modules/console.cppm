@@ -12,7 +12,7 @@ export namespace lcf::console {
 namespace config {
 using lcf::console::config::k_default_max_lines;
 using lcf::console::config::k_default_text_buffer_bytes;
-using lcf::console::config::k_default_max_runs;
+using lcf::console::config::k_default_max_segments;
 using lcf::console::config::k_default_history_capacity;
 using lcf::console::config::k_default_max_input_bytes;
 using lcf::console::config::k_default_submitted_queue_capacity;
@@ -56,7 +56,7 @@ using lcf::console::xterm_color_to_rgb;
 using lcf::console::to_rgb;
 using lcf::console::resolve_rgb;
 using lcf::console::TextStyle;
-using lcf::console::StyledRun;
+using lcf::console::TextSegment;
 using lcf::console::StyledLine;
 using lcf::console::InputState;
 using lcf::console::CompletionContext;

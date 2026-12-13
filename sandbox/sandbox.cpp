@@ -24,8 +24,8 @@ int main()
     lines.reserve(console.getReadBufferCapacity());
     if (const auto updated = console.readLines(lines); updated and *updated) {
         for (const con::StyledLine & line : lines) {
-            for (const con::StyledRun & run : line.getRuns()) {
-                std::cout << run.getText();
+            for (const con::TextSegment & segment : line.getSegments()) {
+                std::cout << segment.getText();
             }
             std::cout << '\n';
         }
