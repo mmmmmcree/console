@@ -36,6 +36,7 @@ list(SORT _example_cmakes)
 
 set(lib_example_target_prefix "${lib_target}_example")
 add_custom_target(${lib_target}_examples)
+set(_disabled_opt_in_examples)
 
 foreach(_cmake_file IN LISTS _example_cmakes)
     get_filename_component(_name "${_cmake_file}" DIRECTORY)
@@ -44,31 +45,31 @@ foreach(_cmake_file IN LISTS _example_cmakes)
     set(_target "${lib_example_target_prefix}_${_name}")
     set(_manifest "${CMAKE_CURRENT_LIST_DIR}/${_name}/deps.json")
 
-    if(NOT _examples_standalone)
-        lcf_deps_manifest_is_satisfied("${_manifest}" _deps_ready)
-        option(${_opt} "Configure ${_name} example in the main build tree (fetches deps.json during configure)" ${_deps_ready})
-        if(NOT ${_opt})
-            if(NOT _deps_ready AND NOT ${lib_option_prefix}_IN_MAIN_BUILD)
-                lcf_read_deps_packages("${_manifest}" _example_packages)
-                include("${_examples_cmake_root}/utilities/dependencies/deferred_subbuild.cmake")
-                lcf_defer_subbuild(
-                    TARGET ${_target}
-                    WORK_DIR "${CMAKE_CURRENT_BINARY_DIR}/${_name}"
-                    SUB_OPTIONS
-                        -D${lib_option_prefix}_BUILD_EXAMPLES:BOOL=ON
-                        -D${_opt}:BOOL=ON
-                    PACKAGES ${_example_packages}
-                )
+    set(_default_on ON)
+    set(_desc "Build the ${_name} example")
+    if(EXISTS "${_manifest}")
+        set(_desc "Build the ${_name} example (fetches ${_name}/deps.json when enabled)")
+        if(NOT _examples_standalone)
+            lcf_deps_manifest_is_satisfied("${_manifest}" _deps_ready)
+            if(NOT _deps_ready)
+                set(_default_on OFF)
             endif()
-            continue()
         endif()
-    else()
-        option(${_opt} "Build the ${_name} example" ON)
-        if(NOT ${_opt})
-            continue()
+    endif()
+
+    option(${_opt} "${_desc}" ${_default_on})
+    if(NOT ${_opt})
+        if(EXISTS "${_manifest}")
+            list(APPEND _disabled_opt_in_examples "${_opt}")
         endif()
+        continue()
     endif()
 
     add_subdirectory("${_name}")
     add_dependencies(${lib_target}_examples ${_target})
 endforeach()
+
+if(_disabled_opt_in_examples AND NOT _examples_standalone)
+    list(JOIN _disabled_opt_in_examples ", " _disabled_list)
+    message(STATUS "[examples] Opt-in targets disabled (enable in CMake Cache to fetch deps and register EXECUTABLE): ${_disabled_list}")
+endif()
