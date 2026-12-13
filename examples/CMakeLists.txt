@@ -28,7 +28,6 @@ else()
 endif()
 
 include("${_examples_cmake_root}/utilities/dependencies/deps_manifest.cmake")
-include("${_examples_cmake_root}/utilities/dependencies/opt_in_target.cmake")
 include("${_examples_cmake_root}/utilities/targets/executable_target.cmake")
 
 file(GLOB _example_cmakes RELATIVE "${CMAKE_CURRENT_LIST_DIR}" CONFIGURE_DEPENDS "*/CMakeLists.txt")
@@ -42,23 +41,34 @@ foreach(_cmake_file IN LISTS _example_cmakes)
     get_filename_component(_name "${_cmake_file}" DIRECTORY)
     string(TOUPPER "${_name}" _name_upper)
     set(_opt "${lib_option_prefix}_EXAMPLE_${_name_upper}")
-    set(_desc "Build the ${_name} example")
     set(_target "${lib_example_target_prefix}_${_name}")
+    set(_manifest "${CMAKE_CURRENT_LIST_DIR}/${_name}/deps.json")
 
-    set(_default_on ON)
     if(NOT _examples_standalone)
-        lcf_consume_enable_flag(${_opt} "${_desc}")
-        lcf_deps_manifest_is_satisfied("${CMAKE_CURRENT_LIST_DIR}/${_name}/deps.json" _deps_ready)
-        if(NOT _deps_ready)
-            set(_default_on OFF)
+        lcf_deps_manifest_is_satisfied("${_manifest}" _deps_ready)
+        option(${_opt} "Configure ${_name} example in the main build tree (fetches deps.json during configure)" ${_deps_ready})
+        if(NOT ${_opt})
+            if(NOT _deps_ready AND NOT ${lib_option_prefix}_IN_MAIN_BUILD)
+                lcf_read_deps_packages("${_manifest}" _example_packages)
+                include("${_examples_cmake_root}/utilities/dependencies/deferred_subbuild.cmake")
+                lcf_defer_subbuild(
+                    TARGET ${_target}
+                    WORK_DIR "${CMAKE_CURRENT_BINARY_DIR}/${_name}"
+                    SUB_OPTIONS
+                        -D${lib_option_prefix}_BUILD_EXAMPLES:BOOL=ON
+                        -D${_opt}:BOOL=ON
+                    PACKAGES ${_example_packages}
+                )
+            endif()
+            continue()
+        endif()
+    else()
+        option(${_opt} "Build the ${_name} example" ON)
+        if(NOT ${_opt})
+            continue()
         endif()
     endif()
 
-    option(${_opt} "${_desc}" ${_default_on})
-    if(${_opt})
-        add_subdirectory("${_name}")
-        add_dependencies(${lib_target}_examples ${_target})
-    elseif(NOT _examples_standalone)
-        lcf_add_enable_target(${_target} ${_opt})
-    endif()
+    add_subdirectory("${_name}")
+    add_dependencies(${lib_target}_examples ${_target})
 endforeach()

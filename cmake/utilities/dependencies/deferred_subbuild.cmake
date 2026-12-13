@@ -4,16 +4,19 @@ include(ExternalProject)
 # Register an on-demand (EXCLUDE_FROM_ALL) deferred sub-build rooted at ${lib_root}.
 # External dependencies are fetched only when one of the registered targets is explicitly built.
 function(lcf_defer_subbuild)
-    cmake_parse_arguments(ARG "" "TARGET;BUILD_TARGET" "SUB_OPTIONS;PACKAGES;FORWARD_TARGETS;FORWARD_PREFIXES" ${ARGN})
+    cmake_parse_arguments(ARG "" "TARGET;BUILD_TARGET;WORK_DIR" "SUB_OPTIONS;PACKAGES;FORWARD_TARGETS;FORWARD_PREFIXES" ${ARGN})
     if(NOT ARG_TARGET)
         message(FATAL_ERROR "lcf_defer_subbuild requires TARGET")
     endif()
     if(NOT ARG_BUILD_TARGET)
         set(ARG_BUILD_TARGET "${ARG_TARGET}")
     endif()
+    if(NOT ARG_WORK_DIR)
+        set(ARG_WORK_DIR "${CMAKE_CURRENT_BINARY_DIR}")
+    endif()
 
     set(target "${ARG_TARGET}")
-    set(build_dir "${CMAKE_CURRENT_BINARY_DIR}/build")
+    set(build_dir "${ARG_WORK_DIR}/build")
     set(arguments)
     if(DEFINED BUILD_SHARED_LIBS)
         list(APPEND arguments -DBUILD_SHARED_LIBS:BOOL=${BUILD_SHARED_LIBS})
@@ -120,7 +123,7 @@ function(lcf_defer_subbuild)
     ExternalProject_Add(${target}_project
         SOURCE_DIR "${lib_root}"
         BINARY_DIR "${build_dir}"
-        PREFIX "${CMAKE_CURRENT_BINARY_DIR}/project"
+        PREFIX "${ARG_WORK_DIR}/project"
         DOWNLOAD_COMMAND "" UPDATE_COMMAND "" INSTALL_COMMAND ""
         CMAKE_GENERATOR "${CMAKE_GENERATOR}"
         CMAKE_GENERATOR_PLATFORM "${CMAKE_GENERATOR_PLATFORM}"
