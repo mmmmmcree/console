@@ -849,3 +849,51 @@ TEST(IoRedirect, ExternalDriverThreadDrainsHighVolumeFloodNoDeadlock)
     driver_thread.join();
     console.detachStandardStreams();
 }
+
+namespace {
+
+struct TestFdTraits
+{
+    static inline int s_closed_count = 0;
+    static inline int s_last_closed = -1;
+    static constexpr int invalid() noexcept { return -1; }
+    static constexpr bool isValid(int fd) noexcept { return fd >= 0; }
+    static void close(int fd) noexcept
+    {
+        ++s_closed_count;
+        s_last_closed = fd;
+    }
+};
+
+} // namespace
+
+TEST(UniqueHandle, OwnsCustomSentinelAndMatchesPointerSizeForConsole)
+{
+    static_assert(sizeof(con::Console) == sizeof(void *));
+    static_assert(sizeof(con::UniqueHandle<int, TestFdTraits>) == sizeof(int));
+
+    TestFdTraits::s_closed_count = 0;
+    TestFdTraits::s_last_closed = -1;
+    {
+        con::UniqueHandle<int, TestFdTraits> empty {};
+        EXPECT_FALSE(static_cast<bool>(empty));
+        EXPECT_EQ(empty.get(), -1);
+
+        con::UniqueHandle<int, TestFdTraits> h1 {42};
+        EXPECT_TRUE(static_cast<bool>(h1));
+        EXPECT_EQ(h1.get(), 42);
+
+        con::UniqueHandle<int, TestFdTraits> h2 {std::move(h1)};
+        EXPECT_FALSE(static_cast<bool>(h1));
+        EXPECT_EQ(h2.get(), 42);
+
+        h2.reset(42); // self-reset must not close
+        EXPECT_EQ(TestFdTraits::s_closed_count, 0);
+
+        h2.reset(7);
+        EXPECT_EQ(TestFdTraits::s_closed_count, 1);
+        EXPECT_EQ(TestFdTraits::s_last_closed, 42);
+    }
+    EXPECT_EQ(TestFdTraits::s_closed_count, 2);
+    EXPECT_EQ(TestFdTraits::s_last_closed, 7);
+}

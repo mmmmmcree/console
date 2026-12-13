@@ -44,51 +44,42 @@ constexpr char32_t k_utf16_supplementary_base = 0x10000u;
 constexpr wchar_t k_ascii_printable_min = 0x20u;
 constexpr wchar_t k_ascii_del = 0x7Fu;
 
-void close_handle(HANDLE & handle) noexcept;
-void close_crt_fd(int & fd) noexcept;
 void write_all_handle(HANDLE handle, std::string_view bytes) noexcept;
-HANDLE restore_standard_fd(int & orig_fd, int target_fd, DWORD std_handle_id, HANDLE fallback_handle) noexcept;
+HANDLE restore_standard_fd(UniqueCrtFd & orig_fd, int target_fd, DWORD std_handle_id, HANDLE fallback_handle) noexcept;
 std::error_code last_win32_error(errc fallback = errc::io_redirect_failed) noexcept;
 std::error_code last_crt_error(errc fallback = errc::io_redirect_failed) noexcept;
 
 } // namespace
 
-IoRedirectBackend::IoRedirectBackend() noexcept { m_native.m_wake_event = CreateEventW(nullptr, TRUE, FALSE, nullptr); }
-IoRedirectBackend::~IoRedirectBackend() noexcept { close_handle(m_native.m_wake_event); }
-void IoRedirectBackend::signalWake() const noexcept { if (m_native.m_wake_event) { SetEvent(m_native.m_wake_event); } }
-void IoRedirectBackend::resetWake() const noexcept { if (m_native.m_wake_event) { ResetEvent(m_native.m_wake_event); } }
+IoRedirectBackend::IoRedirectBackend() noexcept { m_native.m_wake_event.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr)); }
+IoRedirectBackend::~IoRedirectBackend() noexcept = default;
+void IoRedirectBackend::signalWake() const noexcept { if (m_native.m_wake_event) { SetEvent(m_native.m_wake_event.get()); } }
+void IoRedirectBackend::resetWake() const noexcept { if (m_native.m_wake_event) { ResetEvent(m_native.m_wake_event.get()); } }
 
 std::error_code IoRedirectBackend::attachOutput(std::size_t channel_index) noexcept
 {
     Win32OutputChannel & channel = m_native.m_outputs[channel_index];
     const int target_fd = k_output_fds[channel_index];
     const DWORD std_handle_id = k_output_std_handles[channel_index];
-    int saved_fd = _dup(target_fd);
-    HANDLE fallback_handle = GetStdHandle(std_handle_id);
+    UniqueCrtFd saved_fd {_dup(target_fd)};
+    HANDLE live_orig_handle = GetStdHandle(std_handle_id);
     // Keep a live OS handle across _dup2 (which closes target_fd's prior OS handle).
-    HANDLE live_orig_handle = fallback_handle;
-    if (saved_fd >= 0) { live_orig_handle = reinterpret_cast<HANDLE>(_get_osfhandle(saved_fd)); }
+    if (saved_fd) { live_orig_handle = reinterpret_cast<HANDLE>(_get_osfhandle(saved_fd.get())); }
 
     auto pipe_pair = create_overlapped_pipe_pair();
-    if (not pipe_pair) { close_crt_fd(saved_fd); return pipe_pair.error(); }
+    if (not pipe_pair) { return pipe_pair.error(); }
 
-    int write_fd = _open_osfhandle(reinterpret_cast<intptr_t>(pipe_pair->m_write), _O_WRONLY | _O_BINARY);
-    if (write_fd < 0 or _dup2(write_fd, target_fd) != 0) {
-        const std::error_code ec = last_crt_error();
-        if (write_fd >= 0) { close_crt_fd(write_fd); }
-        else { close_handle(pipe_pair->m_write); }
-        close_handle(pipe_pair->m_read);
-        close_crt_fd(saved_fd);
-        return ec;
-    }
-    close_crt_fd(write_fd);
+    UniqueCrtFd write_fd {_open_osfhandle(reinterpret_cast<intptr_t>(pipe_pair->m_write.get()), _O_WRONLY | _O_BINARY)};
+    if (not write_fd) { return last_crt_error(); }
+    (void)pipe_pair->m_write.release();
+    if (_dup2(write_fd.get(), target_fd) != 0) { return last_crt_error(); }
+    write_fd.reset();
     SetStdHandle(std_handle_id, reinterpret_cast<HANDLE>(_get_osfhandle(target_fd)));
     disable_standard_output_buffering(channel_index);
 
-    channel.m_orig_fd = saved_fd;
+    channel.m_orig_fd = std::move(saved_fd);
     channel.m_orig_handle = live_orig_handle;
-    if (const std::error_code ec = channel.m_pipe.init(pipe_pair->m_read)) {
-        close_handle(pipe_pair->m_read);
+    if (const std::error_code ec = channel.m_pipe.init(std::move(pipe_pair->m_read))) {
         (void)restore_standard_fd(channel.m_orig_fd, target_fd, std_handle_id, channel.m_orig_handle);
         channel.m_orig_handle = nullptr;
         return ec;
@@ -99,38 +90,32 @@ std::error_code IoRedirectBackend::attachOutput(std::size_t channel_index) noexc
 
 std::error_code IoRedirectBackend::attachStdin() noexcept
 {
-    int saved_fd = _dup(k_stdin_fd);
-    HANDLE fallback_handle = GetStdHandle(STD_INPUT_HANDLE);
-    HANDLE live_orig_handle = fallback_handle;
-    if (saved_fd >= 0) { live_orig_handle = reinterpret_cast<HANDLE>(_get_osfhandle(saved_fd)); }
+    UniqueCrtFd saved_fd {_dup(k_stdin_fd)};
+    HANDLE live_orig_handle = GetStdHandle(STD_INPUT_HANDLE);
+    if (saved_fd) { live_orig_handle = reinterpret_cast<HANDLE>(_get_osfhandle(saved_fd.get())); }
 
-    HANDLE read_handle = nullptr;
-    HANDLE write_handle = nullptr;
-    if (not CreatePipe(&read_handle, &write_handle, nullptr, k_stdin_pipe_buffer_bytes)) {
-        const std::error_code ec = last_win32_error();
-        close_crt_fd(saved_fd);
-        return ec;
+    HANDLE raw_read = nullptr;
+    HANDLE raw_write = nullptr;
+    if (not CreatePipe(&raw_read, &raw_write, nullptr, k_stdin_pipe_buffer_bytes)) {
+        return last_win32_error();
     }
+    UniqueKernelHandle read_handle {raw_read};
+    UniqueKernelHandle write_handle {raw_write};
 
-    int read_fd = _open_osfhandle(reinterpret_cast<intptr_t>(read_handle), _O_RDONLY | _O_BINARY);
-    if (read_fd < 0 or _dup2(read_fd, k_stdin_fd) != 0) {
-        const std::error_code ec = last_crt_error();
-        if (read_fd >= 0) { close_crt_fd(read_fd); }
-        else { close_handle(read_handle); }
-        close_handle(write_handle);
-        close_crt_fd(saved_fd);
-        return ec;
-    }
-    close_crt_fd(read_fd);
+    UniqueCrtFd read_fd {_open_osfhandle(reinterpret_cast<intptr_t>(read_handle.get()), _O_RDONLY | _O_BINARY)};
+    if (not read_fd) { return last_crt_error(); }
+    (void)read_handle.release();
+    if (_dup2(read_fd.get(), k_stdin_fd) != 0) { return last_crt_error(); }
+    read_fd.reset();
     SetStdHandle(STD_INPUT_HANDLE, reinterpret_cast<HANDLE>(_get_osfhandle(k_stdin_fd)));
     std::clearerr(stdin);
     std::cin.clear();
 
-    m_native.m_stdin.m_orig_fd = saved_fd;
+    m_native.m_stdin.m_orig_fd = std::move(saved_fd);
     m_native.m_stdin.m_orig_handle = live_orig_handle;
-    m_native.m_stdin.m_write_handle = write_handle;
+    m_native.m_stdin.m_write_handle = std::move(write_handle);
     m_native.m_stdin.m_original_available = false;
-    if (live_orig_handle and live_orig_handle != INVALID_HANDLE_VALUE) {
+    if (Win32KernelHandleTraits::isValid(live_orig_handle)) {
         DWORD mode = 0;
         m_native.m_stdin.m_original_available = (GetConsoleMode(live_orig_handle, &mode) != FALSE);
     }
@@ -154,7 +139,7 @@ void IoRedirectBackend::detach(
     if (has_flags(active_stream_flags, StandardStreamFlags::eStdin)) {
         {
             std::scoped_lock lock {stdin_mutex};
-            close_handle(m_native.m_stdin.m_write_handle);
+            m_native.m_stdin.m_write_handle.reset();
         }
         (void)restore_standard_fd(m_native.m_stdin.m_orig_fd, k_stdin_fd, STD_INPUT_HANDLE, m_native.m_stdin.m_orig_handle);
     }
@@ -175,7 +160,7 @@ std::error_code IoRedirectBackend::writeStdin(std::string_view utf8_bytes) noexc
     while (not utf8_bytes.empty()) {
         const auto chunk = static_cast<DWORD>(std::min<std::size_t>(utf8_bytes.size(), k_stdin_write_chunk_bytes));
         DWORD written = 0;
-        if (not WriteFile(m_native.m_stdin.m_write_handle, utf8_bytes.data(), chunk, &written, nullptr) or written == 0u) {
+        if (not WriteFile(m_native.m_stdin.m_write_handle.get(), utf8_bytes.data(), chunk, &written, nullptr) or written == 0u) {
             return last_win32_error(errc::io_write_failed);
         }
         utf8_bytes.remove_prefix(written);
@@ -211,7 +196,7 @@ std::expected<bool, std::error_code> IoRedirectBackend::wait(
 {
     std::array<HANDLE, k_max_wait_handles> handles {};
     DWORD count = 0;
-    if (m_native.m_wake_event) { handles[count++] = m_native.m_wake_event; }
+    if (m_native.m_wake_event) { handles[count++] = m_native.m_wake_event.get(); }
     for (const Win32OutputChannel & channel : m_native.m_outputs) {
         if (channel.m_pipe.isWaitable()) { handles[count++] = channel.m_pipe.getEvent(); }
     }
@@ -221,7 +206,7 @@ std::expected<bool, std::error_code> IoRedirectBackend::wait(
     const DWORD timeout_ms = compute_wait_timeout_ms<DWORD>(deadline, INFINITE, static_cast<std::int64_t>(INFINITE - 1u));
     const DWORD wait_result = WaitForMultipleObjects(count, handles.data(), FALSE, timeout_ms);
     if (wait_result == WAIT_FAILED) { return std::unexpected(std::error_code {static_cast<int>(GetLastError()), std::system_category()}); }
-    return wait_result == WAIT_OBJECT_0 and m_native.m_wake_event != nullptr;
+    return wait_result == WAIT_OBJECT_0 and m_native.m_wake_event.isValid();
 }
 
 bool NativeIoRedirect::readOutputPipe(
@@ -318,23 +303,9 @@ void NativeIoRedirect::handleHostKeyChar(
 
 namespace {
 
-void close_handle(HANDLE & handle) noexcept
-{
-    if (not handle or handle == INVALID_HANDLE_VALUE) { return; }
-    CloseHandle(handle);
-    handle = nullptr;
-}
-
-void close_crt_fd(int & fd) noexcept
-{
-    if (fd < 0) { return; }
-    _close(fd);
-    fd = -1;
-}
-
 void write_all_handle(HANDLE handle, std::string_view bytes) noexcept
 {
-    if (not handle or handle == INVALID_HANDLE_VALUE) { return; }
+    if (not Win32KernelHandleTraits::isValid(handle)) { return; }
     while (not bytes.empty()) {
         const auto chunk = static_cast<DWORD>(std::min<std::size_t>(bytes.size(), k_handle_write_chunk_bytes));
         DWORD written = 0;
@@ -343,11 +314,11 @@ void write_all_handle(HANDLE handle, std::string_view bytes) noexcept
     }
 }
 
-HANDLE restore_standard_fd(int & orig_fd, int target_fd, DWORD std_handle_id, HANDLE fallback_handle) noexcept
+HANDLE restore_standard_fd(UniqueCrtFd & orig_fd, int target_fd, DWORD std_handle_id, HANDLE fallback_handle) noexcept
 {
-    if (orig_fd >= 0) {
-        (void)_dup2(orig_fd, target_fd);
-        close_crt_fd(orig_fd);
+    if (orig_fd) {
+        (void)_dup2(orig_fd.get(), target_fd);
+        orig_fd.reset();
         HANDLE restored = reinterpret_cast<HANDLE>(_get_osfhandle(target_fd));
         SetStdHandle(std_handle_id, restored);
         return restored;

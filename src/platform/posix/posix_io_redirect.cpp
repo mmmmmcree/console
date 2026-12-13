@@ -39,7 +39,6 @@ constexpr char k_wake_signal = 1;
 constexpr std::size_t k_wake_drain_buffer_bytes = 64u;
 #endif
 
-void close_fd(int & fd) noexcept;
 void set_cloexec(int fd) noexcept;
 void set_nonblock(int fd) noexcept;
 void restore_target_fd(int orig_fd, int target_fd) noexcept;
@@ -48,26 +47,24 @@ std::error_code write_all_fd(int fd, std::string_view bytes) noexcept;
 
 } // namespace
 
-void PosixOutputChannel::close() noexcept
-{
-    close_fd(m_read_fd);
-    close_fd(m_orig_fd);
-    m_eof = false;
-}
-
 void PosixWakePipe::signal() const noexcept
 {
-    if (m_write_fd < 0) { return; }
+#if defined(LCF_CONSOLE_HAS_EVENTFD)
+    const int write_fd = m_read_fd.get();
+#else
+    const int write_fd = m_write_fd.get();
+#endif
+    if (write_fd < 0) { return; }
     // EAGAIN means a wake is already pending.
-    while (::write(m_write_fd, &k_wake_signal, sizeof(k_wake_signal)) < 0 and errno == EINTR) {}
+    while (::write(write_fd, &k_wake_signal, sizeof(k_wake_signal)) < 0 and errno == EINTR) {}
 }
 
 void PosixWakePipe::drain() const noexcept
 {
-    if (m_read_fd < 0) { return; }
+    if (not m_read_fd) { return; }
     std::array<char, k_wake_drain_buffer_bytes> drain_buffer {};
     while (true) {
-        const ssize_t count = ::read(m_read_fd, drain_buffer.data(), drain_buffer.size());
+        const ssize_t count = ::read(m_read_fd.get(), drain_buffer.data(), drain_buffer.size());
         if (count == 0 or (count < 0 and errno != EINTR)) { break; }
     }
 }
@@ -75,8 +72,7 @@ void PosixWakePipe::drain() const noexcept
 void PosixWakePipe::init() noexcept
 {
 #if defined(LCF_CONSOLE_HAS_EVENTFD)
-    m_read_fd = ::eventfd(0u, EFD_NONBLOCK | EFD_CLOEXEC);
-    m_write_fd = m_read_fd;
+    m_read_fd.reset(::eventfd(0u, EFD_NONBLOCK | EFD_CLOEXEC));
 #else
     std::array<int, 2> pipe_fds {-1, -1};
     if (::pipe(pipe_fds.data()) != 0) { return; }
@@ -84,17 +80,9 @@ void PosixWakePipe::init() noexcept
         set_cloexec(fd);
         set_nonblock(fd);
     }
-    m_read_fd = pipe_fds[0];
-    m_write_fd = pipe_fds[1];
+    m_read_fd.reset(pipe_fds[0]);
+    m_write_fd.reset(pipe_fds[1]);
 #endif
-}
-
-void PosixWakePipe::close() noexcept
-{
-    const bool same_wake_fd = (m_write_fd == m_read_fd);
-    close_fd(m_read_fd);
-    if (same_wake_fd) { m_write_fd = -1; }
-    else { close_fd(m_write_fd); }
 }
 
 IoRedirectBackend::IoRedirectBackend() noexcept = default;
@@ -106,63 +94,47 @@ std::error_code IoRedirectBackend::attachOutput(std::size_t channel_index) noexc
 {
     PosixOutputChannel & channel = m_native.m_outputs[channel_index];
     const int target_fd = k_output_fds[channel_index];
-    int saved_fd = ::dup(target_fd);
-    if (saved_fd < 0) { return last_posix_error(); }
-    set_cloexec(saved_fd);
+    UniqueFd saved_fd {::dup(target_fd)};
+    if (not saved_fd) { return last_posix_error(); }
+    set_cloexec(saved_fd.get());
 
-    std::array<int, 2> pipe_fds {-1, -1};
-    if (::pipe(pipe_fds.data()) != 0) {
-        const std::error_code ec = last_posix_error();
-        close_fd(saved_fd);
-        return ec;
-    }
-    set_cloexec(pipe_fds[0]);
-    set_nonblock(pipe_fds[0]);
+    std::array<int, 2> raw_pipe {-1, -1};
+    if (::pipe(raw_pipe.data()) != 0) { return last_posix_error(); }
+    UniqueFd read_fd {raw_pipe[0]};
+    UniqueFd write_fd {raw_pipe[1]};
+    set_cloexec(read_fd.get());
+    set_nonblock(read_fd.get());
 
-    if (::dup2(pipe_fds[1], target_fd) < 0) {
-        const std::error_code ec = last_posix_error();
-        close_fd(pipe_fds[0]);
-        close_fd(pipe_fds[1]);
-        close_fd(saved_fd);
-        return ec;
-    }
-    close_fd(pipe_fds[1]);
+    if (::dup2(write_fd.get(), target_fd) < 0) { return last_posix_error(); }
+    write_fd.reset();
     disable_standard_output_buffering(channel_index);
 
-    channel.m_orig_fd = saved_fd;
-    channel.m_read_fd = pipe_fds[0];
+    channel.m_orig_fd = std::move(saved_fd);
+    channel.m_read_fd = std::move(read_fd);
     channel.m_eof = false;
     return {};
 }
 
 std::error_code IoRedirectBackend::attachStdin() noexcept
 {
-    int saved_fd = ::dup(STDIN_FILENO);
-    if (saved_fd < 0) { return last_posix_error(); }
-    set_cloexec(saved_fd);
+    UniqueFd saved_fd {::dup(STDIN_FILENO)};
+    if (not saved_fd) { return last_posix_error(); }
+    set_cloexec(saved_fd.get());
 
-    std::array<int, 2> pipe_fds {-1, -1};
-    if (::pipe(pipe_fds.data()) != 0) {
-        const std::error_code ec = last_posix_error();
-        close_fd(saved_fd);
-        return ec;
-    }
-    set_cloexec(pipe_fds[1]);
+    std::array<int, 2> raw_pipe {-1, -1};
+    if (::pipe(raw_pipe.data()) != 0) { return last_posix_error(); }
+    UniqueFd read_fd {raw_pipe[0]};
+    UniqueFd write_fd {raw_pipe[1]};
+    set_cloexec(write_fd.get());
 
-    if (::dup2(pipe_fds[0], STDIN_FILENO) < 0) {
-        const std::error_code ec = last_posix_error();
-        close_fd(pipe_fds[0]);
-        close_fd(pipe_fds[1]);
-        close_fd(saved_fd);
-        return ec;
-    }
-    close_fd(pipe_fds[0]);
+    if (::dup2(read_fd.get(), STDIN_FILENO) < 0) { return last_posix_error(); }
+    read_fd.reset();
     std::clearerr(stdin);
     std::cin.clear();
 
-    m_native.m_stdin.m_orig_fd = saved_fd;
-    m_native.m_stdin.m_write_fd = pipe_fds[1];
-    m_native.m_stdin.m_original_available = ::isatty(saved_fd) == 1;
+    m_native.m_stdin.m_original_available = (::isatty(saved_fd.get()) == 1);
+    m_native.m_stdin.m_orig_fd = std::move(saved_fd);
+    m_native.m_stdin.m_write_fd = std::move(write_fd);
     return {};
 }
 
@@ -175,14 +147,14 @@ void IoRedirectBackend::detach(
 
     for (auto && [channel, spec] : stdv::zip(m_native.m_outputs, k_output_channel_specs)) {
         if (not has_flags(active_stream_flags, spec.m_stream_flag)) { continue; }
-        restore_target_fd(channel.m_orig_fd, k_output_fds[spec.m_index]);
+        restore_target_fd(channel.m_orig_fd.get(), k_output_fds[spec.m_index]);
     }
     if (has_flags(active_stream_flags, StandardStreamFlags::eStdin)) {
         {
             std::scoped_lock lock {stdin_mutex};
-            close_fd(m_native.m_stdin.m_write_fd);
+            m_native.m_stdin.m_write_fd.reset();
         }
-        restore_target_fd(m_native.m_stdin.m_orig_fd, STDIN_FILENO);
+        restore_target_fd(m_native.m_stdin.m_orig_fd.get(), STDIN_FILENO);
     }
 
     // Drain any remaining bytes buffered in the pipes now that write ends are closed.
@@ -190,14 +162,14 @@ void IoRedirectBackend::detach(
         while (m_native.readOutputPipe(channel, spec.m_stream_kind, callbacks, mirror_host_output)) {}
         channel.close();
     }
-    close_fd(m_native.m_stdin.m_orig_fd);
+    m_native.m_stdin.m_orig_fd.reset();
     m_native.m_stdin.m_pending_line.clear();
 }
 
 std::error_code IoRedirectBackend::writeStdin(std::string_view utf8_bytes) noexcept
 {
-    if (m_native.m_stdin.m_write_fd < 0) { return make_error_code(errc::not_attached); }
-    return write_all_fd(m_native.m_stdin.m_write_fd, utf8_bytes);
+    if (not m_native.m_stdin.m_write_fd) { return make_error_code(errc::not_attached); }
+    return write_all_fd(m_native.m_stdin.m_write_fd.get(), utf8_bytes);
 }
 
 bool IoRedirectBackend::readReadyIo(const IoRedirectCallbacks & callbacks, ConsoleFlags console_flags) noexcept
@@ -245,13 +217,13 @@ bool NativeIoRedirect::readOutputPipe(
     PosixOutputChannel & channel, StreamKind stream_kind,
     const IoRedirectCallbacks & callbacks, bool mirror_host_output) noexcept
 {
-    if (channel.m_read_fd < 0 or channel.m_eof) { return false; }
+    if (not channel.m_read_fd or channel.m_eof) { return false; }
     std::array<char, k_pipe_read_buffer_bytes> buffer {};
-    const ssize_t bytes_read = ::read(channel.m_read_fd, buffer.data(), buffer.size());
+    const ssize_t bytes_read = ::read(channel.m_read_fd.get(), buffer.data(), buffer.size());
     if (bytes_read > 0) {
         const std::string_view chunk {std::span {buffer}.first(static_cast<std::size_t>(bytes_read))};
         callbacks.emitOutput(stream_kind, chunk);
-        if (mirror_host_output) { (void)write_all_fd(channel.m_orig_fd, chunk); }
+        if (mirror_host_output) { (void)write_all_fd(channel.m_orig_fd.get(), chunk); }
         return true;
     }
     if (bytes_read == 0) { channel.m_eof = true; }
@@ -261,11 +233,11 @@ bool NativeIoRedirect::readOutputPipe(
 bool NativeIoRedirect::readHostInput(const IoRedirectCallbacks & callbacks) noexcept
 {
     // dup shares file status flags with the caller's terminal.
-    pollfd input {m_stdin.m_orig_fd, POLLIN, 0};
+    pollfd input {m_stdin.m_orig_fd.get(), POLLIN, 0};
     if (::poll(&input, 1, 0) <= 0) { return false; }
     if (not (input.revents & POLLIN)) { m_stdin.m_original_available = false; return false; }
     std::array<char, k_original_stdin_buffer_bytes> buffer {};
-    const ssize_t bytes_read = ::read(m_stdin.m_orig_fd, buffer.data(), buffer.size());
+    const ssize_t bytes_read = ::read(m_stdin.m_orig_fd.get(), buffer.data(), buffer.size());
     if (bytes_read <= 0) {
         if (bytes_read == 0) { m_stdin.m_original_available = false; }
         return false;
@@ -289,22 +261,17 @@ nfds_t NativeIoRedirect::collectPollFds(
         poll_fds[count++] = {.fd = m_wake_pipe.getReadFd(), .events = POLLIN, .revents = 0};
     }
     for (const PosixOutputChannel & channel : m_outputs) {
-        if (channel.m_read_fd >= 0 and not channel.m_eof) { poll_fds[count++] = {.fd = channel.m_read_fd, .events = POLLIN, .revents = 0}; }
+        if (channel.m_read_fd and not channel.m_eof) {
+            poll_fds[count++] = {.fd = channel.m_read_fd.get(), .events = POLLIN, .revents = 0};
+        }
     }
     if (this->canReadHostInput(console_flags)) {
-        poll_fds[count++] = {.fd = m_stdin.m_orig_fd, .events = POLLIN, .revents = 0};
+        poll_fds[count++] = {.fd = m_stdin.m_orig_fd.get(), .events = POLLIN, .revents = 0};
     }
     return count;
 }
 
 namespace {
-
-void close_fd(int & fd) noexcept
-{
-    if (fd < 0) { return; }
-    ::close(fd);
-    fd = -1;
-}
 
 std::error_code last_posix_error(errc fallback) noexcept
 {

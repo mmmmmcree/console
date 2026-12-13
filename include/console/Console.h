@@ -8,13 +8,13 @@
 #include <console/options.h>
 #include <console/ReadBuffer.h>
 #include <console/utils/AnyWakeableRef.h>
+#include <console/utils/UniqueHandle.h>
 
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <functional>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -22,6 +22,18 @@
 
 LCF_CONSOLE_EXPORT
 namespace lcf::console {
+
+namespace details {
+
+struct ConsoleImpl;
+
+struct ConsoleImplHandleTraits
+{
+    static constexpr ConsoleImpl * invalid() noexcept { return nullptr; }
+    LCF_CONSOLE_API static void close(ConsoleImpl * impl_p) noexcept;
+};
+
+} // namespace details
 
 class Console
 {
@@ -32,13 +44,13 @@ public:
     using interrupt_callback_t = std::function<void()>;
     using line_callback_t = std::function<void(std::string_view)>;
 public:
-    LCF_CONSOLE_API ~Console() noexcept;
+    ~Console() noexcept = default;
     Console() noexcept = default;
     Console(const Console &) = delete;
-    LCF_CONSOLE_API Console(Console &&) noexcept;
+    Console(Console &&) noexcept = default;
     Console & operator=(const Console &) = delete;
-    LCF_CONSOLE_API Console & operator=(Console &&) noexcept;
-    explicit operator bool() const noexcept { return m_impl_up != nullptr; }
+    Console & operator=(Console &&) noexcept = default;
+    explicit operator bool() const noexcept { return static_cast<bool>(m_impl); }
 public:
     LCF_CONSOLE_API void write(StreamKind stream_kind, std::string_view utf8_ansi) noexcept;
     LCF_CONSOLE_API void writeLine(StreamKind stream_kind, std::string_view utf8_ansi) noexcept;
@@ -80,11 +92,9 @@ public:
     LCF_CONSOLE_API ReadBufferCapacity getReadBufferCapacity() const noexcept;
     LCF_CONSOLE_API std::expected<bool, std::error_code> readLines(ReadBuffer & target) const noexcept;
 private:
-    struct ImplDeleter { LCF_CONSOLE_API void operator()(details::ConsoleImpl * impl_p) const noexcept; };
-private:
     details::ConsoleImpl & getImpl() const noexcept;
 private:
-    std::unique_ptr<details::ConsoleImpl, ImplDeleter> m_impl_up {};
+    UniqueHandle<details::ConsoleImpl *, details::ConsoleImplHandleTraits> m_impl {};
 };
 
 [[nodiscard]] LCF_CONSOLE_API std::expected<Console, std::error_code> make_console(const ConsoleOptions & options = {}) noexcept;

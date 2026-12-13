@@ -1,5 +1,7 @@
 #pragma once
 
+#include <console/utils/UniqueHandle.h>
+
 #include <windows.h>
 
 #include <array>
@@ -14,6 +16,15 @@ namespace lcf::console::details {
 
 inline constexpr std::size_t k_pipe_read_buffer_bytes = 4096u;
 
+struct Win32KernelHandleTraits
+{
+    static constexpr HANDLE invalid() noexcept { return nullptr; }
+    static bool isValid(HANDLE handle) noexcept { return handle != nullptr and handle != INVALID_HANDLE_VALUE; }
+    static void close(HANDLE handle) noexcept { CloseHandle(handle); }
+};
+
+using UniqueKernelHandle = UniqueHandle<HANDLE, Win32KernelHandleTraits>;
+
 enum class OverlappedPipeState : std::uint8_t
 {
     eIdle = 0,
@@ -24,8 +35,8 @@ enum class OverlappedPipeState : std::uint8_t
 
 struct PipeHandlePair
 {
-    HANDLE m_read = nullptr;
-    HANDLE m_write = nullptr;
+    UniqueKernelHandle m_read {};
+    UniqueKernelHandle m_write {};
 };
 
 std::expected<PipeHandlePair, std::error_code> create_overlapped_pipe_pair() noexcept;
@@ -40,20 +51,19 @@ public:
     OverlappedPipeReader(OverlappedPipeReader &&) = delete;
     OverlappedPipeReader & operator=(OverlappedPipeReader &&) = delete;
 public:
-    std::error_code init(HANDLE read_handle) noexcept;
+    std::error_code init(UniqueKernelHandle read_handle) noexcept;
     void arm() noexcept;
     bool isReady() const noexcept;
     bool waitPending(DWORD timeout_ms) const noexcept;
     std::optional<std::string_view> tryRead() noexcept;
     void cancelAndClose() noexcept;
-
-    HANDLE getEvent() const noexcept { return m_event; }
-    bool isWaitable() const noexcept { return m_event != nullptr and m_state != OverlappedPipeState::eEof; }
+    HANDLE getEvent() const noexcept { return m_event.get(); }
+    bool isWaitable() const noexcept { return m_event.isValid() and m_state != OverlappedPipeState::eEof; }
 private:
     std::optional<std::string_view> completePendingRead() noexcept;
 private:
-    HANDLE m_read_handle = nullptr;
-    HANDLE m_event = nullptr;
+    UniqueKernelHandle m_read_handle {};
+    UniqueKernelHandle m_event {};
     OVERLAPPED m_overlapped {};
     std::array<char, k_pipe_read_buffer_bytes> m_buffer {};
     DWORD m_immediate_bytes = 0;

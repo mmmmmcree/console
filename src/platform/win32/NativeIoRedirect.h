@@ -4,25 +4,36 @@
 #include "platform/win32/win32_overlapped_pipe.h"
 
 #include <console/declarations/enums.h>
+#include <console/utils/UniqueHandle.h>
 #include <console/utils/enum_flags.h>
+
+#include <io.h>
 
 #include <array>
 #include <utility>
 
 namespace lcf::console::details {
 
+struct Win32CrtFdTraits
+{
+    static constexpr int invalid() noexcept { return -1; }
+    static constexpr bool isValid(int fd) noexcept { return fd >= 0; }
+    static void close(int fd) noexcept { (void)_close(fd); }
+};
+
+using UniqueCrtFd = UniqueHandle<int, Win32CrtFdTraits>;
+
 struct SavedConsoleOutput
 {
     void enableUtf8Vt(HANDLE console_handle) noexcept
     {
-        if (not console_handle or console_handle == INVALID_HANDLE_VALUE) { return; }
+        if (not Win32KernelHandleTraits::isValid(console_handle)) { return; }
         if (not GetConsoleMode(console_handle, &m_mode)) { return; }
         m_codepage = GetConsoleOutputCP();
         m_handle = console_handle;
         SetConsoleOutputCP(CP_UTF8);
         SetConsoleMode(console_handle, m_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
     }
-
     void restore() noexcept
     {
         if (not m_handle) { return; }
@@ -40,10 +51,11 @@ struct Win32OutputChannel
     void close() noexcept
     {
         m_pipe.cancelAndClose();
+        m_orig_fd.reset();
         m_orig_handle = nullptr;
     }
 
-    int m_orig_fd = -1;
+    UniqueCrtFd m_orig_fd {};
     HANDLE m_orig_handle = nullptr;
     OverlappedPipeReader m_pipe {};
 };
@@ -56,9 +68,9 @@ struct OriginalConsoleInput
 
 struct Win32StdinChannel
 {
-    int m_orig_fd = -1;
+    UniqueCrtFd m_orig_fd {};
     HANDLE m_orig_handle = nullptr;
-    HANDLE m_write_handle = nullptr;
+    UniqueKernelHandle m_write_handle {};
     bool m_original_available = false;
     OriginalConsoleInput m_original_input {};
 };
@@ -79,10 +91,11 @@ struct NativeIoRedirect
     void handleHostBackspace(HANDLE orig_stdout, bool mirror_host_output) noexcept;
     void handleHostLowSurrogate(wchar_t low_unit, HANDLE orig_stdout, bool mirror_host_output) noexcept;
     void handleHostKeyChar(wchar_t ch, HANDLE orig_stdout, const IoRedirectCallbacks & callbacks, bool mirror_host_output) noexcept;
+
     std::array<Win32OutputChannel, k_output_channel_count> m_outputs {};
     SavedConsoleOutput m_saved_output {};
     Win32StdinChannel m_stdin {};
-    HANDLE m_wake_event = nullptr;
+    UniqueKernelHandle m_wake_event {};
 };
 
 } // namespace lcf::console::details

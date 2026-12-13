@@ -35,6 +35,8 @@ using lcf::console::has_any_flags;
 
 using lcf::console::wakeable_c;
 using lcf::console::AnyWakeableRef;
+using lcf::console::unique_handle_traits_c;
+using lcf::console::UniqueHandle;
 
 using lcf::console::errc;
 using lcf::console::console_category;

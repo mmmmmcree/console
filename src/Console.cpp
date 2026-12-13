@@ -166,20 +166,20 @@ private:
 
 namespace lcf::console {
 
-void Console::ImplDeleter::operator()(details::ConsoleImpl * impl_p) const noexcept
+namespace details {
+
+void ConsoleImplHandleTraits::close(ConsoleImpl * impl_p) noexcept
 {
-    std::pmr::polymorphic_allocator<details::ConsoleImpl> allocator {std::addressof(impl_p->getMemoryResource())};
+    std::pmr::polymorphic_allocator<ConsoleImpl> allocator {std::addressof(impl_p->getMemoryResource())};
     allocator.delete_object(impl_p);
 }
 
-Console::~Console() noexcept = default;
-Console::Console(Console &&) noexcept = default;
-Console & Console::operator=(Console &&) noexcept = default;
+} // namespace details
 
 details::ConsoleImpl & Console::getImpl() const noexcept
 {
-    assert(m_impl_up != nullptr);
-    return *m_impl_up;
+    assert(m_impl.isValid());
+    return *m_impl;
 }
 
 void Console::write(StreamKind stream_kind, std::string_view utf8_ansi) noexcept { this->getImpl().write(stream_kind, utf8_ansi); }
@@ -232,7 +232,7 @@ std::expected<Console, std::error_code> make_console(const ConsoleOptions & opti
     auto & resource = options.getMemoryResource();
     try {
         std::pmr::polymorphic_allocator<details::ConsoleImpl> allocator {std::addressof(resource)};
-        console.m_impl_up.reset(allocator.new_object<details::ConsoleImpl>(resource, options));
+        console.m_impl.reset(allocator.new_object<details::ConsoleImpl>(resource, options));
     } catch (const std::exception &) {
         return std::unexpected(make_error_code(errc::allocation_failed));
     }
