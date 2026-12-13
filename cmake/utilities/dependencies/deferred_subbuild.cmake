@@ -1,4 +1,4 @@
-include_guard(DIRECTORY)
+include_guard(GLOBAL)
 include(ExternalProject)
 
 # Register an on-demand (EXCLUDE_FROM_ALL) deferred sub-build rooted at ${lib_root}.
@@ -14,19 +14,54 @@ function(lcf_defer_subbuild)
 
     set(target "${ARG_TARGET}")
     set(build_dir "${CMAKE_CURRENT_BINARY_DIR}/build")
-    set(arguments -DBUILD_SHARED_LIBS:BOOL=${BUILD_SHARED_LIBS})
+    set(arguments)
+    if(DEFINED BUILD_SHARED_LIBS)
+        list(APPEND arguments -DBUILD_SHARED_LIBS:BOOL=${BUILD_SHARED_LIBS})
+    endif()
 
-    set(forward_regex "^(${lib_option_prefix}_USE_MODULES|FETCHCONTENT_SOURCE_DIR_.*|FETCHCONTENT_(FULLY|UPDATES)_DISCONNECTED|CMAKE_((C|CXX|OBJCXX)_COMPILER|(C|CXX|OBJCXX)_COMPILER_LAUNCHER|(C|CXX|OBJCXX)_FLAGS.*|MAKE_PROGRAM|TOOLCHAIN_FILE|BUILD_TYPE|CONFIGURATION_TYPES|MSVC_RUNTIME_LIBRARY|CXX_STANDARD|EXE_LINKER_FLAGS.*|PREFIX_PATH|FIND_ROOT_PATH|SYSROOT|OSX_.*)")
+    # Do not forward FETCHCONTENT_BASE_DIR: each subbuild keeps its own _deps/ to avoid
+    # concurrent *-subbuild collisions with the parent build.
+    set(_forward_patterns
+        "${lib_option_prefix}_USE_MODULES"
+        "FETCHCONTENT_SOURCE_DIR_.*"
+        "FETCHCONTENT_(FULLY|UPDATES)_DISCONNECTED"
+        "CMAKE_(C|CXX|OBJCXX)_COMPILER"
+        "CMAKE_(C|CXX|OBJCXX)_COMPILER_LAUNCHER"
+        "CMAKE_(C|CXX|OBJCXX)_COMPILER_TARGET"
+        "CMAKE_(C|CXX|OBJCXX)_FLAGS(|_[A-Z0-9_]+)"
+        "CMAKE_(EXE|SHARED)_LINKER_FLAGS(|_[A-Z0-9_]+)"
+        "CMAKE_MAKE_PROGRAM"
+        "CMAKE_TOOLCHAIN_FILE"
+        "CMAKE_MSVC_RUNTIME_LIBRARY"
+        "CMAKE_CXX_STANDARD"
+        "CMAKE_POSITION_INDEPENDENT_CODE"
+        "CMAKE_POLICY_VERSION_MINIMUM"
+        "CMAKE_FIND_ROOT_PATH"
+        "CMAKE_SYSROOT"
+        "CMAKE_OSX_.*"
+    )
+    get_property(_is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if(_is_multi_config)
+        list(APPEND _forward_patterns "CMAKE_CONFIGURATION_TYPES")
+    else()
+        list(APPEND _forward_patterns "CMAKE_BUILD_TYPE")
+    endif()
     foreach(prefix IN LISTS ARG_FORWARD_PREFIXES)
-        string(APPEND forward_regex "|${prefix}.*")
+        list(APPEND _forward_patterns "${prefix}.*")
     endforeach()
-    string(APPEND forward_regex ")$")
+    list(JOIN _forward_patterns "|" _joined_patterns)
+    set(forward_regex "^(${_joined_patterns})$")
 
     get_cmake_property(variables VARIABLES)
+    list(REMOVE_DUPLICATES variables)
     foreach(variable IN LISTS variables)
-        if(variable MATCHES "${forward_regex}")
+        if(variable MATCHES "${forward_regex}" AND NOT variable MATCHES "_INIT$")
+            get_property(_var_type CACHE "${variable}" PROPERTY TYPE)
+            if(NOT _var_type OR _var_type STREQUAL "UNINITIALIZED" OR _var_type STREQUAL "INTERNAL")
+                set(_var_type STRING)
+            endif()
             string(REPLACE ";" "|" value "${${variable}}")
-            list(APPEND arguments "-D${variable}:STRING=${value}")
+            list(APPEND arguments "-D${variable}:${_var_type}=${value}")
         endif()
     endforeach()
 
@@ -47,10 +82,19 @@ function(lcf_defer_subbuild)
             "-D${lib_option_prefix}_PARENT_DEPENDENCY_TARGETS:STRING=${parent_targets}")
     endif()
 
-    set(prefix_path "${lib_dependency_prefix};${CMAKE_PREFIX_PATH}")
-    string(REPLACE ";" "|" prefix_path "${prefix_path}")
+    set(prefix_items)
+    if(lib_dependency_prefix)
+        list(APPEND prefix_items ${lib_dependency_prefix})
+    endif()
+    if(CMAKE_PREFIX_PATH)
+        list(APPEND prefix_items ${CMAKE_PREFIX_PATH})
+    endif()
+    if(prefix_items)
+        string(REPLACE ";" "|" prefix_path "${prefix_items}")
+        list(APPEND arguments "-DCMAKE_PREFIX_PATH:STRING=${prefix_path}")
+    endif()
+
     list(APPEND arguments
-        "-DCMAKE_PREFIX_PATH:STRING=${prefix_path}"
         -D${lib_option_prefix}_INSTALL:BOOL=OFF
         -D${lib_option_prefix}_IN_MAIN_BUILD:BOOL=ON
         -D${lib_option_prefix}_BUILD_TESTS:BOOL=OFF
@@ -66,6 +110,11 @@ function(lcf_defer_subbuild)
     set(step_targets_arg)
     if(ARG_FORWARD_TARGETS)
         set(step_targets_arg STEP_TARGETS configure)
+    endif()
+
+    set(config_args)
+    if(_is_multi_config)
+        set(config_args --config "$<CONFIG>")
     endif()
 
     ExternalProject_Add(${target}_project
@@ -84,7 +133,7 @@ function(lcf_defer_subbuild)
         ${step_targets_arg}
         CONFIGURE_HANDLED_BY_BUILD TRUE BUILD_ALWAYS TRUE
         BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR>
-            --config "$<CONFIG>" --target ${ARG_BUILD_TARGET}
+            ${config_args} --target ${ARG_BUILD_TARGET}
         USES_TERMINAL_CONFIGURE TRUE USES_TERMINAL_BUILD TRUE)
 
     add_custom_target(${target} DEPENDS ${target}_project)
@@ -92,7 +141,7 @@ function(lcf_defer_subbuild)
     foreach(forward_target IN LISTS ARG_FORWARD_TARGETS)
         add_custom_target(${forward_target}
             COMMAND "${CMAKE_COMMAND}" --build "${build_dir}"
-                --config "$<CONFIG>" --target ${forward_target}
+                ${config_args} --target ${forward_target}
             DEPENDS ${target}_project-configure
             USES_TERMINAL VERBATIM)
     endforeach()

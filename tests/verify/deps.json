@@ -4,7 +4,8 @@
             "package": "GTest",
             "target": "GTest::gtest_main",
             "git_repository": "https://github.com/google/googletest.git",
-            "git_tag": "52eb8108c5bdec04579160ae17225d66034bd723",
+            "git_tag": "v1.17.0",
+            "git_shallow": true,
             "cmake_vars": {
                 "BUILD_GMOCK": false,
                 "INSTALL_GTEST": false,
