@@ -1,78 +1,66 @@
 {
-    "version": 6,
-    "cmakeMinimumRequired": {
-        "major": 3,
-        "minor": 28,
-        "patch": 0
+  "cmakeMinimumRequired" : 
+  {
+    "major" : 3,
+    "minor" : 28,
+    "patch" : 0
+  },
+  "configurePresets" : 
+  [
+    {
+      "binaryDir" : "${sourceDir}/build/${presetName}",
+      "cacheVariables" : 
+      {
+        "CMAKE_CONFIGURATION_TYPES" : "Debug;Release"
+      },
+      "generator" : "Ninja Multi-Config",
+      "hidden" : true,
+      "name" : "base"
     },
-    "configurePresets": [
-        {
-            "name": "base",
-            "hidden": true,
-            "generator": "Ninja Multi-Config",
-            "binaryDir": "${sourceDir}/build/${presetName}",
-            "cacheVariables": {
-                "CMAKE_CONFIGURATION_TYPES": "Debug;Release"
-            }
-        },
-        {
-            "name": "dev-base",
-            "hidden": true,
-            "inherits": "base",
-            "cacheVariables": {
-                "LCF_CONSOLE_IN_MAIN_BUILD": "ON"
-            }
-        },
-        {
-            "name": "msvc",
-            "inherits": "base",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Windows"
-            },
-            "cacheVariables": {
-                "CMAKE_CXX_COMPILER": "cl"
-            },
-            "architecture": {
-                "value": "x64",
-                "strategy": "external"
-            }
-        },
-        {
-            "name": "msvc-dev",
-            "inherits": [
-                "msvc",
-                "dev-base"
-            ]
-        },
-        {
-            "name": "clang",
-            "inherits": "base",
-            "cacheVariables": {
-                "CMAKE_CXX_COMPILER": "clang++"
-            }
-        },
-        {
-            "name": "clang-dev",
-            "inherits": [
-                "clang",
-                "dev-base"
-            ]
-        },
-        {
-            "name": "gcc",
-            "inherits": "base",
-            "cacheVariables": {
-                "CMAKE_CXX_COMPILER": "g++"
-            }
-        },
-        {
-            "name": "gcc-dev",
-            "inherits": [
-                "gcc",
-                "dev-base"
-            ]
-        }
-    ]
+    {
+      "cacheVariables" : 
+      {
+        "CMAKE_CXX_COMPILER" : "clang++",
+        "CMAKE_C_COMPILER" : "clang"
+      },
+      "description" : "LLVM Clang (clang++)",
+      "displayName" : "Clang",
+      "inherits" : "base",
+      "name" : "clang"
+    },
+    {
+      "cacheVariables" : 
+      {
+        "CMAKE_CXX_COMPILER" : "g++",
+        "CMAKE_C_COMPILER" : "gcc"
+      },
+      "description" : "GNU Compiler Collection (g++)",
+      "displayName" : "GCC",
+      "inherits" : "base",
+      "name" : "gcc"
+    },
+    {
+      "architecture" : 
+      {
+        "strategy" : "external",
+        "value" : "x64"
+      },
+      "cacheVariables" : 
+      {
+        "CMAKE_CXX_COMPILER" : "cl",
+        "CMAKE_C_COMPILER" : "cl"
+      },
+      "condition" : 
+      {
+        "lhs" : "${hostSystemName}",
+        "rhs" : "Windows",
+        "type" : "equals"
+      },
+      "description" : "Visual C++ (cl, x64)",
+      "displayName" : "MSVC",
+      "inherits" : "base",
+      "name" : "msvc"
+    }
+  ],
+  "version" : 6
 }
