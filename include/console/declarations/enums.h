@@ -63,6 +63,8 @@ enum class ColorKind : std::uint8_t
     eRgb,
 };
 
+enum class IndexedColor : std::uint8_t {};
+
 enum class TextStyleFlags : std::uint8_t
 {
     eNone = 0x0u,

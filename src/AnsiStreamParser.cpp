@@ -2,8 +2,6 @@
 
 #include "internal/StyledLineBuffer.h"
 
-#include <console/utils/color.h>
-
 #include <algorithm>
 #include <array>
 #include <span>
@@ -173,11 +171,11 @@ void apply_sgr_code(TextStyle & style, unsigned code, std::span<const std::uint1
     if (code >= k_sgr_fg_base and code <= k_sgr_fg_max) { apply_standard_color(style.m_foreground, remaining, code - k_sgr_fg_base); return; }
     if (code >= k_sgr_bg_base and code <= k_sgr_bg_max) { apply_standard_color(style.m_background, remaining, code - k_sgr_bg_base); return; }
     if (code >= k_sgr_bright_fg_base and code <= k_sgr_bright_fg_max) {
-        style.m_foreground = make_indexed_color(static_cast<std::uint8_t>(k_ansi_bright_color_offset + (code - k_sgr_bright_fg_base)));
+        style.m_foreground = IndexedColor {static_cast<std::uint8_t>(k_ansi_bright_color_offset + (code - k_sgr_bright_fg_base))};
         return;
     }
     if (code >= k_sgr_bright_bg_base and code <= k_sgr_bright_bg_max) {
-        style.m_background = make_indexed_color(static_cast<std::uint8_t>(k_ansi_bright_color_offset + (code - k_sgr_bright_bg_base)));
+        style.m_background = IndexedColor {static_cast<std::uint8_t>(k_ansi_bright_color_offset + (code - k_sgr_bright_bg_base))};
     }
 }
 
@@ -188,7 +186,7 @@ void apply_sgr(TextStyle & style, std::span<const std::uint16_t> remaining) noex
 
 void apply_standard_color(Color & target, std::span<const std::uint16_t> & remaining, unsigned slot) noexcept
 {
-    if (slot < k_sgr_color_palette_count) { target = make_indexed_color(static_cast<std::uint8_t>(slot)); return; }
+    if (slot < k_sgr_color_palette_count) { target = IndexedColor {static_cast<std::uint8_t>(slot)}; return; }
     if (slot == k_sgr_color_extended) { apply_extended_color(remaining, target); return; }
     if (slot == k_sgr_color_default) { target = Color {}; }
 }
@@ -203,7 +201,7 @@ void apply_extended_color(std::span<const std::uint16_t> & remaining, Color & ta
     if (remaining.empty()) { return; }
     switch (pop_param(remaining)) {
         case k_sgr_ext_mode_indexed: {
-            if (not remaining.empty()) { target = make_indexed_color(clamp_color_channel(pop_param(remaining))); }
+            if (not remaining.empty()) { target = IndexedColor {clamp_color_channel(pop_param(remaining))}; }
         } break;
         case k_sgr_ext_mode_rgb: {
             if (remaining.size() < 3u) { return; }
@@ -211,7 +209,7 @@ void apply_extended_color(std::span<const std::uint16_t> & remaining, Color & ta
             const std::uint8_t g = clamp_color_channel(remaining[1]);
             const std::uint8_t b = clamp_color_channel(remaining[2]);
             remaining = remaining.subspan(3u);
-            target = make_rgb_color(r, g, b);
+            target = Color {r, g, b};
         } break;
         default: break;
     }

@@ -7,13 +7,10 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 LCF_CONSOLE_EXPORT
 namespace lcf::console {
-
-[[nodiscard]] constexpr Color make_indexed_color(std::uint8_t index) noexcept { return {.m_kind = ColorKind::eIndexed, .m_index = index}; }
-[[nodiscard]] constexpr Color make_rgb_color(Rgb value) noexcept { return {.m_kind = ColorKind::eRgb, .m_rgb = value}; }
-[[nodiscard]] constexpr Color make_rgb_color(std::uint8_t r, std::uint8_t g, std::uint8_t b) noexcept { return make_rgb_color({r, g, b}); }
 
 [[nodiscard]] constexpr Rgb xterm_color_to_rgb(std::uint8_t index) noexcept
 {
@@ -38,6 +35,8 @@ namespace lcf::console {
     const auto cube_index = static_cast<std::uint8_t>(index - k_ansi16_count);
     return {k_cube[cube_index / k_cube_plane], k_cube[(cube_index / k_cube_stride) % k_cube_stride], k_cube[cube_index % k_cube_stride]};
 }
+
+[[nodiscard]] constexpr Rgb xterm_color_to_rgb(IndexedColor index) noexcept { return xterm_color_to_rgb(std::to_underlying(index)); }
 
 [[nodiscard]] constexpr std::optional<Rgb> to_rgb(Color color) noexcept
 {

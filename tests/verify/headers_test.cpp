@@ -11,6 +11,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <cstdio>
 #include <format>
@@ -22,6 +23,8 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <type_traits>
+#include <variant>
 #include <vector>
 
 #if LCF_TEST_USE_MODULES
@@ -109,7 +112,6 @@ TEST(PublicApi, ConceptsColorPaletteAndOptions)
     static_assert(stdr::common_range<con::HistoryBuffer>);
     static_assert(not stdr::borrowed_range<con::HistoryBuffer>);
     static_assert(std::is_aggregate_v<con::Rgb>);
-    static_assert(std::is_aggregate_v<con::Color>);
     static_assert(std::is_aggregate_v<con::TextStyle>);
     static_assert(std::is_aggregate_v<con::StyledRun>);
     static_assert(std::is_aggregate_v<con::StyledLine>);
@@ -120,18 +122,32 @@ TEST(PublicApi, ConceptsColorPaletteAndOptions)
     static_assert(std::is_aggregate_v<con::ConsoleSnapshot>);
     static_assert(std::is_aggregate_v<con::ReadBufferCapacity>);
     static_assert(std::is_aggregate_v<con::HistoryBufferCapacity>);
+    static_assert(std::is_trivially_copyable_v<con::Color>);
+    static_assert(std::is_enum_v<con::IndexedColor>);
+    static_assert(std::same_as<std::underlying_type_t<con::IndexedColor>, std::uint8_t>);
+    static_assert(not std::convertible_to<con::IndexedColor, std::uint8_t>);
+    static_assert(not std::convertible_to<std::uint8_t, con::IndexedColor>);
+    static_assert(not std::constructible_from<con::Color::value_t, std::uint8_t>);
+    static_assert(not std::constructible_from<con::Color, std::uint8_t>);
     static_assert(con::xterm_color_to_rgb(196u) == con::Rgb {255u, 0u, 0u});
+    static_assert(con::xterm_color_to_rgb(con::IndexedColor {196u}) == con::Rgb {255u, 0u, 0u});
     static_assert(con::xterm_color_to_rgb(232u) == con::Rgb {8u, 8u, 8u});
-    static_assert(con::make_rgb_color({10u, 20u, 30u}).getRgb() == con::Rgb {10u, 20u, 30u});
-    static_assert(con::to_rgb(con::make_rgb_color(10u, 20u, 30u)) == con::Rgb {10u, 20u, 30u});
-    static_assert(con::resolve_rgb(con::make_rgb_color(10u, 20u, 30u), {}) == con::Rgb {10u, 20u, 30u});
-    static_assert(con::to_rgb(con::make_indexed_color(0u)) == con::xterm_color_to_rgb(0u));
-    static_assert(con::make_indexed_color(0u).getIndex() == 0u);
+    static_assert(con::Color {10u, 20u, 30u}.getRgb() == con::Rgb {10u, 20u, 30u});
+    static_assert(con::Color {con::Rgb {10u, 20u, 30u}} == con::Color {10u, 20u, 30u});
+    static_assert(con::Color {con::Rgb {10u, 20u, 30u}}.getKind() == con::ColorKind::eRgb);
+    static_assert(con::to_rgb(con::Rgb {10u, 20u, 30u}) == con::Rgb {10u, 20u, 30u});
+    static_assert(con::resolve_rgb(con::Color {10u, 20u, 30u}, {}) == con::Rgb {10u, 20u, 30u});
+    static_assert(con::to_rgb(con::IndexedColor {0u}) == con::xterm_color_to_rgb(0u));
+    static_assert(con::Color {con::IndexedColor {0u}}.getIndex() == 0u);
+    static_assert(con::Color {con::IndexedColor {7u}}.getKind() == con::ColorKind::eIndexed);
+    static_assert(con::Color {con::IndexedColor {7u}}.getIndex() == 7u);
+    static_assert(std::holds_alternative<con::IndexedColor>(con::Color {con::IndexedColor {7u}}.getValue()));
+    static_assert(con::Color {con::Color::value_t {con::IndexedColor {7u}}} == con::Color {con::IndexedColor {7u}});
+    static_assert(con::Color {}.getKind() == con::ColorKind::eDefault);
     static_assert(not con::Color {}.getIndex().has_value());
     static_assert(not con::Color {}.getRgb().has_value());
     static_assert(not con::to_rgb({}).has_value());
     static_assert(con::resolve_rgb({}, {1u, 2u, 3u}) == con::Rgb {1u, 2u, 3u});
-    static_assert(con::Color {.m_kind = con::ColorKind::eDefault, .m_index = 7u} == con::Color {});
     static_assert((con::StorageRequirements {16u, 8u} + con::StorageRequirements {4u, 0u}).getSizeBytes() == 20u);
     static_assert([]() constexpr {
         con::ConsoleOptions opts {};
@@ -410,7 +426,7 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
     const auto line0_styles = read_buf[0].getRuns() | stdv::transform(&con::StyledRun::getStyle) | stdr::to<std::vector>();
     ASSERT_EQ(line0_styles.size(), 2u);
     EXPECT_TRUE(line0_styles[0].isBold());
-    EXPECT_EQ(line0_styles[0].getForeground(), con::make_rgb_color(12u, 34u, 56u));
+    EXPECT_EQ(line0_styles[0].getForeground(), con::Color(12u, 34u, 56u));
     EXPECT_TRUE(line0_styles[1].getForeground().isDefault());
 
     // Verify random access, reverse view, move stability, and lock-free mutation during read.
@@ -450,15 +466,15 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
     ASSERT_EQ(sgr_styles.size(), 4u); // D and E share default style and coalesce into one run.
     EXPECT_TRUE(sgr_styles[0].isBold() and sgr_styles[0].isDim() and sgr_styles[0].isItalic());
     EXPECT_TRUE(sgr_styles[0].isUnderlined() and sgr_styles[0].isInverse() and sgr_styles[0].isStrikethrough());
-    EXPECT_EQ(sgr_styles[0].getForeground(), con::make_indexed_color(1u));
-    EXPECT_EQ(sgr_styles[0].getBackground(), con::make_indexed_color(2u));
+    EXPECT_EQ(sgr_styles[0].getForeground(), con::Color {con::IndexedColor {1u}});
+    EXPECT_EQ(sgr_styles[0].getBackground(), con::Color {con::IndexedColor {2u}});
 
     EXPECT_EQ(sgr_styles[1].getFlags(), con::TextStyleFlags::eNone);
-    EXPECT_EQ(sgr_styles[1].getForeground(), con::make_indexed_color(9u));
-    EXPECT_EQ(sgr_styles[1].getBackground(), con::make_indexed_color(12u));
+    EXPECT_EQ(sgr_styles[1].getForeground(), con::Color {con::IndexedColor {9u}});
+    EXPECT_EQ(sgr_styles[1].getBackground(), con::Color {con::IndexedColor {12u}});
 
-    EXPECT_EQ(sgr_styles[2].getForeground(), con::make_indexed_color(200u));
-    EXPECT_EQ(sgr_styles[2].getBackground(), con::make_rgb_color(1u, 2u, 3u));
+    EXPECT_EQ(sgr_styles[2].getForeground(), con::Color {con::IndexedColor {200u}});
+    EXPECT_EQ(sgr_styles[2].getBackground(), con::Color(1u, 2u, 3u));
 
     EXPECT_TRUE(sgr_styles[3].getForeground().isDefault());
     EXPECT_TRUE(sgr_styles[3].getBackground().isDefault());
@@ -479,8 +495,8 @@ TEST(AnsiParser, ColorsAttributesSplitSequencesProgressOverwriteAndClear)
     ASSERT_EQ(read_buf.size(), 1u);
     const auto runs = read_buf.front().getRuns();
     ASSERT_EQ(runs.size(), 3u);
-    EXPECT_EQ(runs[0].getStyle().getForeground(), con::make_indexed_color(255u));
-    EXPECT_EQ(runs[1].getStyle().getForeground(), con::make_indexed_color(1u));
+    EXPECT_EQ(runs[0].getStyle().getForeground(), con::Color {con::IndexedColor {255u}});
+    EXPECT_EQ(runs[1].getStyle().getForeground(), con::Color {con::IndexedColor {1u}});
     EXPECT_TRUE(runs[2].getStyle().getForeground().isDefault());
 }
 

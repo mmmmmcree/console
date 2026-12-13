@@ -46,13 +46,12 @@ using lcf::console::ConsoleFlags;
 using lcf::console::ConsoleClearFlags;
 using lcf::console::WakeTargetKind;
 using lcf::console::ColorKind;
+using lcf::console::IndexedColor;
 using lcf::console::TextStyleFlags;
 using lcf::console::EditAction;
 
 using lcf::console::Rgb;
 using lcf::console::Color;
-using lcf::console::make_indexed_color;
-using lcf::console::make_rgb_color;
 using lcf::console::xterm_color_to_rgb;
 using lcf::console::to_rgb;
 using lcf::console::resolve_rgb;

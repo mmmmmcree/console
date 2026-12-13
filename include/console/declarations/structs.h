@@ -5,12 +5,15 @@
 #include <console/utils/enum_flags.h>
 
 #include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <variant>
 #include <vector>
 
 LCF_CONSOLE_EXPORT
@@ -28,30 +31,44 @@ struct Rgb
     std::uint8_t m_b = 0;
 };
 
-struct Color
+class Color
 {
-    [[nodiscard]] constexpr ColorKind getKind() const noexcept { return m_kind; }
-    [[nodiscard]] constexpr bool isDefault() const noexcept { return m_kind == ColorKind::eDefault; }
-    [[nodiscard]] constexpr bool isIndexed() const noexcept { return m_kind == ColorKind::eIndexed; }
-    [[nodiscard]] constexpr bool isRgb() const noexcept { return m_kind == ColorKind::eRgb; }
-    [[nodiscard]] constexpr std::optional<std::uint8_t> getIndex() const noexcept
-    { return this->isIndexed() ? std::optional<std::uint8_t> {m_index} : std::nullopt; }
-    [[nodiscard]] constexpr std::optional<Rgb> getRgb() const noexcept
-    { return this->isRgb() ? std::optional<Rgb> {m_rgb} : std::nullopt; }
-    [[nodiscard]] constexpr bool operator==(const Color & other) const noexcept
-    {
-        if (m_kind != other.m_kind) { return false; }
-        switch (m_kind) {
-            case ColorKind::eDefault: { return true; }
-            case ColorKind::eIndexed: { return m_index == other.m_index; }
-            case ColorKind::eRgb: { return m_rgb == other.m_rgb; }
-        }
-        return false;
-    }
+public:
+    using value_t = std::variant<std::monostate, IndexedColor, Rgb>;
 
-    ColorKind m_kind = ColorKind::eDefault;
-    std::uint8_t m_index = 0;
-    Rgb m_rgb {};
+    static_assert(std::same_as<std::variant_alternative_t<std::to_underlying(ColorKind::eDefault), value_t>, std::monostate>);
+    static_assert(std::same_as<std::variant_alternative_t<std::to_underlying(ColorKind::eIndexed), value_t>, IndexedColor>);
+    static_assert(std::same_as<std::variant_alternative_t<std::to_underlying(ColorKind::eRgb), value_t>, Rgb>);
+public:
+    constexpr ~Color() noexcept = default;
+    constexpr Color() noexcept = default;
+    constexpr Color(const Color &) noexcept = default;
+    constexpr Color(Color &&) noexcept = default;
+    constexpr Color & operator=(const Color &) noexcept = default;
+    constexpr Color & operator=(Color &&) noexcept = default;
+    explicit constexpr Color(value_t value) noexcept : m_value(value) {}
+    constexpr Color(IndexedColor index) noexcept : m_value(index) {}
+    constexpr Color(Rgb rgb) noexcept : m_value(rgb) {}
+    constexpr Color(std::uint8_t r, std::uint8_t g, std::uint8_t b) noexcept : m_value(Rgb {r, g, b}) {}
+public:
+    [[nodiscard]] constexpr ColorKind getKind() const noexcept { return static_cast<ColorKind>(m_value.index()); }
+    [[nodiscard]] constexpr value_t getValue() const noexcept { return m_value; }
+    [[nodiscard]] constexpr bool isDefault() const noexcept { return std::holds_alternative<std::monostate>(m_value); }
+    [[nodiscard]] constexpr bool isIndexed() const noexcept { return std::holds_alternative<IndexedColor>(m_value); }
+    [[nodiscard]] constexpr bool isRgb() const noexcept { return std::holds_alternative<Rgb>(m_value); }
+    [[nodiscard]] constexpr std::optional<std::uint8_t> getIndex() const noexcept
+    {
+        if (const auto * index_p = std::get_if<IndexedColor>(&m_value)) { return std::to_underlying(*index_p); }
+        return std::nullopt;
+    }
+    [[nodiscard]] constexpr std::optional<Rgb> getRgb() const noexcept
+    {
+        if (const auto * rgb_p = std::get_if<Rgb>(&m_value)) { return *rgb_p; }
+        return std::nullopt;
+    }
+    [[nodiscard]] constexpr bool operator==(const Color &) const noexcept = default;
+private:
+    value_t m_value {};
 };
 
 struct TextStyle

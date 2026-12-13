@@ -1,6 +1,5 @@
 #include <console/Console.h>
 #include <console/error.h>
-#include <console/utils/color.h>
 #include <console/utils/enum_flags.h>
 #include <console/utils/storage.h>
 
@@ -132,8 +131,8 @@ namespace {
 
 constexpr std::size_t k_prompt_reserve_slack = 32u;
 constexpr std::size_t k_prompt_storage_slack = 64u;
-constexpr std::uint8_t k_prompt_color_index = 14u; // ANSI bright cyan
-constexpr std::uint8_t k_echo_color_index = 15u; // ANSI bright white
+constexpr IndexedColor k_prompt_color_index {14u}; // ANSI bright cyan
+constexpr IndexedColor k_echo_color_index {15u}; // ANSI bright white
 constexpr std::size_t k_inline_input_bytes = 512u;
 
 [[nodiscard]] constexpr std::size_t snapshot_capacity(const ConsoleOptions & options) noexcept
@@ -560,11 +559,11 @@ void ConsoleImpl::echoSubmittedLineUnlocked(std::string_view utf8_line) noexcept
     if (not m_prompt.empty()) {
         m_buffer.appendText(
             m_prompt,
-            TextStyle {.m_foreground = make_indexed_color(k_prompt_color_index), .m_flags = TextStyleFlags::eBold},
+            TextStyle {.m_foreground = k_prompt_color_index, .m_flags = TextStyleFlags::eBold},
             StreamKind::eInputEcho);
     }
     if (not utf8_line.empty()) {
-        m_buffer.appendText(utf8_line, TextStyle {.m_foreground = make_indexed_color(k_echo_color_index)}, StreamKind::eInputEcho);
+        m_buffer.appendText(utf8_line, TextStyle {.m_foreground = k_echo_color_index}, StreamKind::eInputEcho);
     }
     m_buffer.newline(StreamKind::eInputEcho);
     m_revision.store(m_buffer.getRevision(), std::memory_order_release);
