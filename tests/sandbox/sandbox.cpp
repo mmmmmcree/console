@@ -33,6 +33,32 @@ namespace {
 
 namespace log = lcf::log;
 
+struct CommandSpec
+{
+    std::string_view m_name {};
+    std::string_view m_description {};
+};
+
+constexpr std::array<CommandSpec, 9> k_commands {{
+    {"/help", "Show available commands"},
+    {"/log", "Log via lcf::log (trace/debug/info/warn/error)"},
+    {"/cout", "Write directly to std::cout"},
+    {"/cerr", "Write directly to std::cerr"},
+    {"/colors", "Demo TrueColor gradient via lcf::log"},
+    {"/progress", "Demo interruptible \\r progress bar (Ctrl+C to cancel)"},
+    {"/clear", "Clear console screen (ESC[2J])"},
+    {"/quit", "Exit application"},
+    {"/exit", "Exit application"},
+}};
+
+constexpr std::array<CommandSpec, 5> k_log_levels {{
+    {"trace", "Trace verbosity"},
+    {"debug", "Debug verbosity"},
+    {"info", "Info verbosity"},
+    {"warn", "Warning verbosity"},
+    {"error", "Error verbosity"},
+}};
+
 struct WakeSignal
 {
     void wake() noexcept
@@ -53,7 +79,63 @@ struct WakeSignal
 
 static_assert(con::wakeable_c<WakeSignal>);
 
-[[nodiscard]] bool handle_cli_line(std::string_view line, std::atomic<bool> & running, win::Display * wake_display_p)
+[[nodiscard]] con::CompletionResult complete_sandbox_input(const con::Console & console, con::CompletionContext ctx)
+{
+    con::CompletionResult result {};
+    const std::string_view input = ctx.getInput();
+    const std::size_t cursor = ctx.getCursorByteOffset();
+    const std::string_view prefix = input.substr(0u, cursor);
+    if (prefix.empty()) { return result; }
+
+    constexpr std::string_view k_log_prefix = "/log ";
+    if (prefix.starts_with(k_log_prefix)) {
+        const std::string_view token = prefix.substr(k_log_prefix.size());
+        if (token.find(' ') == std::string_view::npos) {
+            for (const CommandSpec & level : k_log_levels) {
+                if (not level.m_name.starts_with(token)) { continue; }
+                result.m_candidates.push_back(con::CompletionCandidate {
+                    .m_replace_begin = k_log_prefix.size(),
+                    .m_replace_end = cursor,
+                    .m_insert_text = std::string {level.m_name} + " ",
+                    .m_label = std::string {level.m_name},
+                    .m_description = std::string {level.m_description},
+                });
+            }
+        }
+    } else if (prefix.front() == '/' and prefix.find(' ') == std::string_view::npos) {
+        for (const CommandSpec & cmd : k_commands) {
+            if (not cmd.m_name.starts_with(prefix)) { continue; }
+            result.m_candidates.push_back(con::CompletionCandidate {
+                .m_replace_begin = 0u,
+                .m_replace_end = cursor,
+                .m_insert_text = std::string {cmd.m_name},
+                .m_description = std::string {cmd.m_description},
+            });
+        }
+    }
+
+    if (cursor == input.size()) {
+        if (not result.m_candidates.empty()) {
+            const auto & first = result.m_candidates.front();
+            const std::string_view token = prefix.substr(first.getReplaceBegin());
+            if (first.getInsertText().size() > token.size() and first.getInsertText().starts_with(token)) {
+                result.m_inline_hint.assign(first.getInsertText().substr(token.size()));
+            }
+        }
+        if (result.m_inline_hint.empty()) {
+            std::string_view latest_match {};
+            console.forEachHistory([&](std::string_view entry) {
+                if (entry.size() > prefix.size() and entry.starts_with(prefix)) { latest_match = entry; }
+            });
+            if (not latest_match.empty()) { result.m_inline_hint.assign(latest_match.substr(prefix.size())); }
+        }
+    }
+    return result;
+}
+
+[[nodiscard]] bool handle_cli_line(
+    std::string_view line, std::atomic<bool> & running, std::atomic<bool> & interrupted,
+    con::Console * console_p, win::Display * wake_display_p)
 {
     if (line.empty()) { return true; }
     if (line.front() != '/') {
@@ -68,7 +150,7 @@ static_assert(con::wakeable_c<WakeSignal>);
             "  /cout <text>          Write directly to std::cout\n"
             "  /cerr <text>          Write directly to std::cerr\n"
             "  /colors               Demo TrueColor gradient via lcf::log\n"
-            "  /progress             Demo in-place \\r progress bar\n"
+            "  /progress             Demo interruptible \\r progress bar (Ctrl+C to cancel)\n"
             "  /clear                Clear console screen (ESC[2J])\n"
             "  /quit, /exit          Exit application");
     } else if (line == "/quit" or line == "/exit") {
@@ -81,12 +163,21 @@ static_assert(con::wakeable_c<WakeSignal>);
     } else if (line == "/colors") {
         log::info<log::rainbow>("Logger TrueColor gradient via lcf::log.");
     } else if (line == "/progress") {
-        for (int pct = 0; pct <= 100; pct += 10) {
-            std::cout << std::format("\r\x1b[33mWorking: [{:<10}] {:3d}%\x1b[0m", std::string(static_cast<std::size_t>(pct / 10), '#'), pct) << std::flush;
-            std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        interrupted.store(false, std::memory_order_release);
+        if (console_p) { (void)console_p->setInputPrompt("busy> "); }
+        bool cancelled = false;
+        for (int pct = 0; pct <= 100; pct += 5) {
+            if (interrupted.load(std::memory_order_acquire) or not running.load(std::memory_order_acquire)) {
+                cancelled = true;
+                break;
+            }
+            std::cout << std::format("\r\x1b[33mWorking: [{:<20}] {:3d}%\x1b[0m", std::string(static_cast<std::size_t>(pct / 5), '#'), pct) << std::flush;
+            std::this_thread::sleep_for(std::chrono::milliseconds(60));
         }
         std::cout << '\n' << std::flush;
-        log::info("Progress complete.");
+        if (console_p) { (void)console_p->setInputPrompt("> "); }
+        if (cancelled) { log::warn("Progress interrupted."); }
+        else { log::info("Progress complete."); }
     } else if (line.starts_with("/cout ")) {
         std::cout << line.substr(6) << '\n';
     } else if (line.starts_with("/cerr ")) {
@@ -111,10 +202,11 @@ static_assert(con::wakeable_c<WakeSignal>);
 {
     log::info("lcf::console sandbox ready (CLI mode). Type '/help' for slash commands.");
     std::atomic<bool> running {true};
+    std::atomic<bool> interrupted {false};
     std::string line;
     while (running.load(std::memory_order_acquire) and std::getline(std::cin, line)) {
         if (not line.empty() and line.back() == '\r') { line.pop_back(); }
-        if (not handle_cli_line(line, running, nullptr)) { break; }
+        if (not handle_cli_line(line, running, interrupted, nullptr, nullptr)) { break; }
     }
     return 0;
 }
@@ -171,6 +263,12 @@ public:
             return false;
         }
         m_console = std::move(*expected_console);
+        m_console.setCompletionProvider([this](con::CompletionContext ctx) {
+            return complete_sandbox_input(m_console, ctx);
+        });
+        m_console.setInterruptCallback([this] {
+            m_interrupted.store(true, std::memory_order_release);
+        });
 
         win::WindowOptions main_options;
         main_options.setTitle("lcf::console + lcf::win + lcf::log Sandbox (~ Console / F11 Fullscreen)")
@@ -197,7 +295,7 @@ public:
             log::info("lcf::console sandbox ready. Type '/help' for slash commands.");
             while (m_running.load(std::memory_order_acquire)) {
                 while (auto line = m_console.tryPopSubmittedLine()) {
-                    if (not handle_cli_line(*line, m_running, &m_display)) { return; }
+                    if (not handle_cli_line(*line, m_running, m_interrupted, &m_console, &m_display)) { return; }
                 }
                 if (not m_running.load(std::memory_order_acquire)) { break; }
                 m_input_wake.wait();
@@ -348,6 +446,7 @@ private:
     WindowSurface m_detached {};
     lcf::console_sandbox::ConsoleWidget m_console_widget {};
     std::atomic<bool> m_running {true};
+    std::atomic<bool> m_interrupted {false};
     bool m_show_overlay_console = true;
 };
 
