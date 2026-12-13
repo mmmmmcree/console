@@ -14,6 +14,7 @@ function(lcf_executable_target target)
 
     target_link_libraries(${target} PRIVATE "${_lib_ns}::${_lib_tgt}" ${ARGN})
     set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
+    lcf_apply_msvc_conformance(${target})
     lcf_apply_default_warnings(${target})
 
     if(WIN32)
