@@ -10,8 +10,8 @@ set(imgui_sources
 )
 set(imgui_host_sources
     imgui_host_main.cpp
-    imgui_lcf_win.cpp
-    console_widget.cpp
+    backend/imgui_lcf_win.cpp
+    ui/console_widget.cpp
 )
 set(imgui_backend_defines)
 set(imgui_backend_libs)
@@ -19,18 +19,18 @@ set(imgui_host_defines)
 
 if(WIN32)
     list(APPEND imgui_sources "${imgui_SOURCE_DIR}/backends/imgui_impl_dx11.cpp")
-    list(APPEND imgui_host_sources renderer_dx11.cpp)
+    list(APPEND imgui_host_sources backend/renderer_dx11.cpp)
     list(APPEND imgui_backend_defines NOMINMAX WIN32_LEAN_AND_MEAN IMGUI_ENABLE_WIN32_DEFAULT_IME_FUNCTIONS)
     list(APPEND imgui_backend_libs d3d11 dxgi d3dcompiler imm32)
     list(APPEND imgui_host_defines NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
 elseif(APPLE)
     enable_language(OBJCXX)
     list(APPEND imgui_sources "${imgui_SOURCE_DIR}/backends/imgui_impl_metal.mm")
-    list(APPEND imgui_host_sources renderer_metal.mm)
+    list(APPEND imgui_host_sources backend/renderer_metal.mm)
     list(APPEND imgui_backend_libs "-framework Metal" "-framework QuartzCore" "-framework Cocoa")
 elseif(UNIX)
     list(APPEND imgui_sources "${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp")
-    list(APPEND imgui_host_sources renderer_opengl.cpp)
+    list(APPEND imgui_host_sources backend/renderer_opengl.cpp)
     list(APPEND imgui_backend_libs ${CMAKE_DL_LIBS})
 else()
     message(FATAL_ERROR "Unsupported platform for ${imgui_host_target}.")
@@ -54,6 +54,7 @@ lcf_executable_target(${imgui_host_target}
     LCFWindow::window
     ${imgui_host_target}_imgui
 )
+target_include_directories(${imgui_host_target} PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 target_compile_definitions(${imgui_host_target} PRIVATE ${imgui_host_defines})
 
 if(APPLE)

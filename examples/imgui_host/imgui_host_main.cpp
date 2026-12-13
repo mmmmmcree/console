@@ -3,9 +3,9 @@
 #include <log/log.h>
 #include <window/window.h>
 
-#include "console_widget.h"
-#include "imgui_lcf_win.h"
-#include "renderer.h"
+#include "backend/imgui_lcf_win.h"
+#include "backend/renderer.h"
+#include "ui/console_widget.h"
 
 #include <algorithm>
 #include <array>
