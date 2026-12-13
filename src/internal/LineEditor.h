@@ -18,7 +18,7 @@ namespace lcf::console::details {
 class LineEditor
 {
 public:
-    [[nodiscard]] static StorageRequirements getStorageRequirements(std::size_t max_input_bytes, std::size_t history_capacity) noexcept;
+    static StorageRequirements getStorageRequirements(std::size_t max_input_bytes, std::size_t history_capacity) noexcept;
 public:
     LineEditor(std::pmr::memory_resource & resource, std::size_t max_input_bytes, std::size_t history_capacity);
 public:
@@ -30,14 +30,14 @@ public:
     void pushHistory(std::string_view line) noexcept;
     void applyAction(EditAction action) noexcept;
 
-    [[nodiscard]] std::string_view getInputView() const noexcept { return m_input; }
-    [[nodiscard]] std::size_t getCursorByteOffset() const noexcept { return m_cursor; }
-    [[nodiscard]] std::size_t getHistoryCount() const noexcept { return m_history.size(); }
-    [[nodiscard]] std::uint64_t getHistoryRevision() const noexcept { return m_history_revision; }
-    [[nodiscard]] HistoryBufferCapacity getHistoryBufferCapacity() const noexcept { return m_history.getCapacity(); }
+    std::string_view getInputView() const noexcept { return m_input; }
+    std::size_t getCursorByteOffset() const noexcept { return m_cursor; }
+    std::size_t getHistoryCount() const noexcept { return m_history.size(); }
+    std::uint64_t getHistoryRevision() const noexcept { return m_history_revision; }
+    HistoryBufferCapacity getHistoryBufferCapacity() const noexcept { return m_history.getCapacity(); }
     void copyHistorySnapshot(std::pmr::vector<char> & text_out, std::pmr::vector<std::string_view> & entries_out) const
     { m_history.copySnapshot(text_out, entries_out); }
-    [[nodiscard]] InputState copyState(std::string_view prompt) const;
+    InputState copyState(std::string_view prompt) const;
 private:
     void assignInputText(std::string_view text) noexcept;
     void eraseRange(std::size_t first, std::size_t last) noexcept;

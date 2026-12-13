@@ -28,8 +28,8 @@ public:
         m_object_p(std::addressof(target)),
         m_wake_fn([](void * object_p) noexcept { static_cast<Target *>(object_p)->wake(); }) {}
 public:
-    [[nodiscard]] constexpr explicit operator bool() const noexcept { return m_object_p != nullptr and m_wake_fn != nullptr; }
-    [[nodiscard]] constexpr bool operator==(const AnyWakeableRef &) const noexcept = default;
+    constexpr explicit operator bool() const noexcept { return m_object_p != nullptr and m_wake_fn != nullptr; }
+    constexpr bool operator==(const AnyWakeableRef &) const noexcept = default;
     void wake() const noexcept { if (*this) { m_wake_fn(m_object_p); } }
     constexpr void reset() noexcept { m_object_p = nullptr; m_wake_fn = nullptr; }
 private:

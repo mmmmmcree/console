@@ -26,20 +26,20 @@ public:
     IoRedirector(const IoRedirector &) = delete;
     IoRedirector & operator=(const IoRedirector &) = delete;
 public:
-    [[nodiscard]] std::error_code attach(StandardStreamFlags standard_stream_flags, IoRedirectCallbacks callbacks) noexcept;
+    std::error_code attach(StandardStreamFlags standard_stream_flags, IoRedirectCallbacks callbacks) noexcept;
     void detach() noexcept;
-    [[nodiscard]] StandardStreamFlags getAttachedStandardStreams() const noexcept { return m_active_stream_flags.load(); }
-    [[nodiscard]] bool isAttached() const noexcept { return this->getAttachedStandardStreams() != StandardStreamFlags::eNone; }
-    [[nodiscard]] std::error_code writeStdin(std::string_view utf8_bytes, bool append_newline = false) noexcept;
+    StandardStreamFlags getAttachedStandardStreams() const noexcept { return m_active_stream_flags.load(); }
+    bool isAttached() const noexcept { return this->getAttachedStandardStreams() != StandardStreamFlags::eNone; }
+    std::error_code writeStdin(std::string_view utf8_bytes, bool append_newline = false) noexcept;
     bool drainReadyIo() noexcept;
-    [[nodiscard]] bool canWait() const noexcept;
-    [[nodiscard]] std::error_code wait() noexcept;
-    [[nodiscard]] std::error_code waitUntil(clock_t::time_point deadline) noexcept;
+    bool canWait() const noexcept;
+    std::error_code wait() noexcept;
+    std::error_code waitUntil(clock_t::time_point deadline) noexcept;
     void wake() noexcept;
 private:
-    [[nodiscard]] ConsoleFlags getFlags() const noexcept { return static_cast<ConsoleFlags>(m_console_flags.load()); }
-    [[nodiscard]] bool hasPendingIo() const noexcept;
-    [[nodiscard]] std::error_code waitImpl(std::optional<clock_t::time_point> deadline) noexcept;
+    ConsoleFlags getFlags() const noexcept { return static_cast<ConsoleFlags>(m_console_flags.load()); }
+    bool hasPendingIo() const noexcept;
+    std::error_code waitImpl(std::optional<clock_t::time_point> deadline) noexcept;
 private:
     IoRedirectCallbacks m_callbacks {};
     const std::atomic<std::uint8_t> & m_console_flags;

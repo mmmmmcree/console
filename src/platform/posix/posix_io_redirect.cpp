@@ -43,8 +43,8 @@ void close_fd(int & fd) noexcept;
 void set_cloexec(int fd) noexcept;
 void set_nonblock(int fd) noexcept;
 void restore_target_fd(int orig_fd, int target_fd) noexcept;
-[[nodiscard]] std::error_code last_posix_error(errc fallback = errc::io_redirect_failed) noexcept;
-[[nodiscard]] std::error_code write_all_fd(int fd, std::string_view bytes) noexcept;
+std::error_code last_posix_error(errc fallback = errc::io_redirect_failed) noexcept;
+std::error_code write_all_fd(int fd, std::string_view bytes) noexcept;
 
 } // namespace
 

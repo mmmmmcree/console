@@ -47,9 +47,9 @@ constexpr wchar_t k_ascii_del = 0x7Fu;
 void close_handle(HANDLE & handle) noexcept;
 void close_crt_fd(int & fd) noexcept;
 void write_all_handle(HANDLE handle, std::string_view bytes) noexcept;
-[[nodiscard]] HANDLE restore_standard_fd(int & orig_fd, int target_fd, DWORD std_handle_id, HANDLE fallback_handle) noexcept;
-[[nodiscard]] std::error_code last_win32_error(errc fallback = errc::io_redirect_failed) noexcept;
-[[nodiscard]] std::error_code last_crt_error(errc fallback = errc::io_redirect_failed) noexcept;
+HANDLE restore_standard_fd(int & orig_fd, int target_fd, DWORD std_handle_id, HANDLE fallback_handle) noexcept;
+std::error_code last_win32_error(errc fallback = errc::io_redirect_failed) noexcept;
+std::error_code last_crt_error(errc fallback = errc::io_redirect_failed) noexcept;
 
 } // namespace
 

@@ -79,7 +79,7 @@ static_assert(con::wakeable_c<WakeSignal>);
 
 struct WindowSurface
 {
-    [[nodiscard]] static WindowSurface create(win::Display & display, const win::WindowOptions & options)
+    static WindowSurface create(win::Display & display, const win::WindowOptions & options)
     {
         auto expected = display.createWindow(options);
         if (not expected) { return {}; }
@@ -90,7 +90,7 @@ struct WindowSurface
         return surface;
     }
 
-    [[nodiscard]] bool isValid() const noexcept { return static_cast<bool>(m_window) and static_cast<bool>(m_renderer); }
+    bool isValid() const noexcept { return static_cast<bool>(m_window) and static_cast<bool>(m_renderer); }
 
     void destroy()
     {
@@ -103,7 +103,7 @@ struct WindowSurface
         ex::feed_window_event_to_imgui(m_renderer->getImGuiContext(), ev, m_window.getStateSnapshot().getScale().getX());
     }
 
-    [[nodiscard]] bool beginFrame(float dt, std::array<float, 3> rgb, float & out_scale) const
+    bool beginFrame(float dt, std::array<float, 3> rgb, float & out_scale) const
     {
         const auto snap = m_window.getStateSnapshot();
         if (snap.isMinimized() or snap.getPixelSize().isEmpty()) { return false; }
@@ -135,7 +135,7 @@ void append_candidates(
 class GuiSession
 {
 public:
-    [[nodiscard]] bool init()
+    bool init()
     {
         auto expected_display = win::make_display(win::DisplayOptions {}.setMaxWindows(4).setEventQueueCapacity(512));
         if (not expected_display) {
@@ -154,7 +154,7 @@ public:
             return false;
         }
         m_console = std::move(*expected_console);
-        (void)m_history_buffer.reserve(m_console.getHistoryBufferCapacity());
+        m_history_buffer.reserve(m_console.getHistoryBufferCapacity());
         m_console.setCompletionProvider([this](con::CompletionContext ctx) { return this->completeInput(ctx); });
         m_console.setInterruptCallback([this] { m_interrupted.store(true, std::memory_order_release); });
 
@@ -168,12 +168,12 @@ public:
         return true;
     }
 
-    [[nodiscard]] int run()
+    int run()
     {
         std::thread io_thread([this] {
             while (not m_console.isStopRequested()) {
                 m_console.drainReadyIo();
-                if (m_console.canWait()) { (void)m_console.wait(); }
+                if (m_console.canWait()) { m_console.wait(); }
             }
             m_console.drainReadyIo();
         });
@@ -213,7 +213,7 @@ public:
         return 0;
     }
 private:
-    [[nodiscard]] con::CompletionResult completeInput(con::CompletionContext ctx)
+    con::CompletionResult completeInput(con::CompletionContext ctx)
     {
         con::CompletionResult result {};
         const std::string_view input = ctx.getInput();
@@ -240,17 +240,18 @@ private:
                 return result;
             }
         }
-        (void)m_console.readHistory(m_history_buffer);
-        for (std::string_view entry : m_history_buffer | stdv::reverse) {
-            if (entry.size() > prefix.size() and entry.starts_with(prefix)) {
-                result.m_inline_hint.assign(entry.substr(prefix.size()));
-                break;
+        if (m_console.readHistory(m_history_buffer)) {
+            for (std::string_view entry : m_history_buffer | stdv::reverse) {
+                if (entry.size() > prefix.size() and entry.starts_with(prefix)) {
+                    result.m_inline_hint.assign(entry.substr(prefix.size()));
+                    break;
+                }
             }
         }
         return result;
     }
 
-    [[nodiscard]] bool handleCommand(std::string_view line)
+    bool handleCommand(std::string_view line)
     {
         if (line.empty()) { return true; }
         if (line.front() != '/') { log::info("[stdin] {}", line); return true; }
@@ -299,7 +300,7 @@ private:
     void runProgressDemo()
     {
         m_interrupted.store(false, std::memory_order_release);
-        (void)m_console.setInputPrompt("busy> ");
+        m_console.setInputPrompt("busy> ");
         bool cancelled = false;
         for (int pct = 0; pct <= 100; pct += 5) {
             if (m_interrupted.load(std::memory_order_acquire) or not m_running.load(std::memory_order_acquire)) {
@@ -310,12 +311,12 @@ private:
             std::this_thread::sleep_for(std::chrono::milliseconds(60));
         }
         std::cout << '\n' << std::flush;
-        (void)m_console.setInputPrompt("> ");
+        m_console.setInputPrompt("> ");
         if (cancelled) { log::warn("Progress interrupted."); }
         else { log::info("Progress complete."); }
     }
 
-    [[nodiscard]] WindowSurface * surfaceForWindow(win::WindowId id) noexcept
+    WindowSurface * surfaceForWindow(win::WindowId id) noexcept
     {
         if (id == m_main.m_window.getId()) { return &m_main; }
         if (m_detached.isValid() and id == m_detached.m_window.getId()) { return &m_detached; }

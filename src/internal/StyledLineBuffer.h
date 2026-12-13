@@ -48,7 +48,7 @@ class StyledLineBuffer
         std::uint32_t m_reserved = 0;
     };
 public:
-    [[nodiscard]] static StorageRequirements getStorageRequirements(ReadBufferCapacity capacity) noexcept
+    static StorageRequirements getStorageRequirements(ReadBufferCapacity capacity) noexcept
     {
         return container_overhead(3u) + storage_requirements_of<char>(capacity.getTextBufferBytes()) +
             storage_requirements_of<RunSlot>(capacity.getMaxRuns()) +
@@ -69,10 +69,10 @@ public:
     }
     void clearActiveLine() noexcept;
     void clear() noexcept;
-    [[nodiscard]] std::uint64_t getRevision() const noexcept { return m_revision; }
-    [[nodiscard]] std::size_t getLineCount() const noexcept { return m_line_count; }
-    [[nodiscard]] std::uint64_t getTotalLineCount() const noexcept { return m_total_lines; }
-    [[nodiscard]] ReadBufferCapacity getCapacity() const noexcept
+    std::uint64_t getRevision() const noexcept { return m_revision; }
+    std::size_t getLineCount() const noexcept { return m_line_count; }
+    std::uint64_t getTotalLineCount() const noexcept { return m_total_lines; }
+    ReadBufferCapacity getCapacity() const noexcept
     {
         return {
             .m_max_lines = m_line_ring.size(),
@@ -83,16 +83,16 @@ public:
     void copySnapshot(SnapshotBuffers buffers) const;
 private:
     void resetCursors() noexcept;
-    [[nodiscard]] LineSlot & activeLine() noexcept;
+    LineSlot & activeLine() noexcept;
     void evictOldestLine() noexcept;
     void resetActiveLineContent() noexcept;
-    [[nodiscard]] LineSlot & ensureActiveLine(StreamKind stream_kind) noexcept;
-    [[nodiscard]] std::optional<TextSpanAllocation> reserveTextSpan(std::size_t length) noexcept;
-    [[nodiscard]] bool tryExtendTrailingRun(LineSlot & active, std::string_view chunk, TextStyle style) noexcept;
+    LineSlot & ensureActiveLine(StreamKind stream_kind) noexcept;
+    std::optional<TextSpanAllocation> reserveTextSpan(std::size_t length) noexcept;
+    bool tryExtendTrailingRun(LineSlot & active, std::string_view chunk, TextStyle style) noexcept;
     void ensureRunCapacity() noexcept;
     void appendChunk(std::string_view chunk, TextStyle style, StreamKind stream_kind) noexcept;
-    [[nodiscard]] std::string_view copyRunText(const RunSlot & run_slot, std::pmr::vector<char> & text_out) const;
-    [[nodiscard]] std::span<const StyledRun> copyLineRuns(const LineSlot & slot, SnapshotBuffers & buffers) const;
+    std::string_view copyRunText(const RunSlot & run_slot, std::pmr::vector<char> & text_out) const;
+    std::span<const StyledRun> copyLineRuns(const LineSlot & slot, SnapshotBuffers & buffers) const;
 private:
     std::pmr::vector<char> m_text_ring;
     std::pmr::vector<RunSlot> m_run_ring;

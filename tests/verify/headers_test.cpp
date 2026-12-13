@@ -376,7 +376,7 @@ TEST(Memory, FixedPmrResourceZeroSteadyStateAllocations)
     console.feedText("hello ");
     console.feedText("world");
     console.applyAction(con::EditAction::eDeleteBackChar);
-    (void)console.submitLine("status");
+    console.submitLine("status");
     EXPECT_EQ(console.tryPopSubmittedLine(), "status");
     EXPECT_EQ(console.readLines(read_buffer), true);
     EXPECT_EQ(console.readLines(read_buffer), false);
@@ -573,9 +573,9 @@ TEST(LineEditor, Utf8NavigationActionsHistoryAndRangeReplace)
     bounded->clear(con::ConsoleClearFlags::eInput);
     EXPECT_EQ(bounded->copyInputState().getText(), "");
 
-    (void)bounded->submitLine("");
-    (void)bounded->submitLine("first");
-    (void)bounded->submitLine("second"); // evicts empty line due to capacity 2
+    bounded->submitLine("");
+    bounded->submitLine("first");
+    bounded->submitLine("second"); // evicts empty line due to capacity 2
     EXPECT_EQ(bounded->getSnapshot().getPendingSubmittedLineCount(), 2u);
     con::ReadBuffer bounded_lines;
     ASSERT_EQ(bounded->readLines(bounded_lines), true);
@@ -586,7 +586,7 @@ TEST(LineEditor, Utf8NavigationActionsHistoryAndRangeReplace)
     EXPECT_EQ(bounded->tryPopSubmittedLine(), std::nullopt);
 
     bounded->addFlags(con::ConsoleFlags::eNoInputEcho);
-    (void)bounded->submitLine("quiet");
+    bounded->submitLine("quiet");
     EXPECT_EQ(bounded->getSnapshot().getLineCount(), 3u);
     EXPECT_EQ(bounded->tryPopSubmittedLine(), "quiet");
 }
@@ -614,11 +614,10 @@ TEST(ExtensionProtocols, CompletionHistoryPromptAndInterrupt)
     // Completion provider reentrantly queries history + snapshot and returns inline hint + token candidates.
     con::HistoryBuffer provider_history;
     console.setCompletionProvider([&console, &provider_history](con::CompletionContext ctx) -> con::CompletionResult {
-        (void)console.getSnapshot();
+        console.getSnapshot();
         con::CompletionResult result {};
         const std::string_view prefix = ctx.getInput().substr(0u, ctx.getCursorByteOffset());
-        if (not prefix.empty() and ctx.getCursorByteOffset() == ctx.getInput().size()) {
-            (void)console.readHistory(provider_history);
+        if (not prefix.empty() and ctx.getCursorByteOffset() == ctx.getInput().size() and console.readHistory(provider_history)) {
             for (std::string_view entry : provider_history | stdv::reverse) {
                 if (entry.size() > prefix.size() and entry.starts_with(prefix)) {
                     result.m_inline_hint.assign(entry.substr(prefix.size()));
@@ -711,7 +710,7 @@ TEST(IoPump, WaitAndWaitUntilWakeOnWakeAndStop)
     std::thread driver_thread([&] {
         const auto start = con::Console::clock_t::now();
         entered_wait.store(true, std::memory_order_release);
-        (void)console.wait();
+        console.wait();
         woke_quickly.store(con::Console::clock_t::now() - start < std::chrono::milliseconds(1000), std::memory_order_release);
     });
 
@@ -793,7 +792,7 @@ TEST(IoRedirect, CooperativeZeroThreadPumpCapturesStreamsAndFeedsStdCin)
     con::ReadBuffer captured_lines;
     ASSERT_TRUE(wait_for_condition([&] {
         console.drainReadyIo();
-        (void)console.readLines(captured_lines);
+        EXPECT_TRUE(console.readLines(captured_lines).has_value());
         return stdr::any_of(captured_lines, [](const con::StyledLine & line) {
             return join_line_text(line) == "CLI got: /ping 42";
         });
@@ -829,7 +828,7 @@ TEST(IoRedirect, ExternalDriverThreadDrainsHighVolumeFloodNoDeadlock)
     std::thread driver_thread([&] {
         while (not console.isStopRequested()) {
             console.drainReadyIo();
-            if (console.canWait()) { (void)console.wait(); }
+            if (console.canWait()) { console.wait(); }
         }
         console.drainReadyIo();
     });
@@ -841,7 +840,7 @@ TEST(IoRedirect, ExternalDriverThreadDrainsHighVolumeFloodNoDeadlock)
 
     con::ReadBuffer flood_lines;
     ASSERT_TRUE(wait_for_condition([&] {
-        (void)console.readLines(flood_lines);
+        EXPECT_TRUE(console.readLines(flood_lines).has_value());
         return not flood_lines.empty() and join_line_text(flood_lines.back()) == "flood-sentinel-end";
     }, std::chrono::milliseconds(3000)));
     EXPECT_LE(console.getSnapshot().getLineCount(), 64u);

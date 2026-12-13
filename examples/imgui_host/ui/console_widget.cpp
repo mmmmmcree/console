@@ -56,7 +56,7 @@ void draw_input_bar(
     con::Console & console, std::string_view prompt, std::span<char> input_buffer,
     InputCallbackState & cb_state, bool & focus_input_next);
 
-[[nodiscard]] std::string_view active_ghost_hint(
+std::string_view active_ghost_hint(
     std::string_view input_text, const con::CompletionResult & completion,
     std::size_t selected_candidate, bool dismissed, bool cursor_at_end) noexcept;
 

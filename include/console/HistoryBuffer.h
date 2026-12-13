@@ -48,7 +48,7 @@ public:
         m_entries(std::move(other.m_entries)) {}
     LCF_CONSOLE_API HistoryBuffer & operator=(HistoryBuffer && other) noexcept;
 public:
-    [[nodiscard]] LCF_CONSOLE_API std::error_code reserve(HistoryBufferCapacity capacity) noexcept;
+    LCF_CONSOLE_API std::error_code reserve(HistoryBufferCapacity capacity) noexcept;
     void clear() noexcept
     {
         m_source_id = 0u;
@@ -57,23 +57,23 @@ public:
         m_text.clear();
     }
 public:
-    [[nodiscard]] std::pmr::memory_resource & getMemoryResource() const noexcept { return *m_resource_p; }
-    [[nodiscard]] std::uint64_t getRevision() const noexcept { return m_revision; }
-    [[nodiscard]] std::span<const std::string_view> getEntries() const noexcept { return m_entries; }
-    [[nodiscard]] const std::string_view * data() const noexcept { return m_entries.data(); }
-    [[nodiscard]] std::size_t size() const noexcept { return m_entries.size(); }
+    std::pmr::memory_resource & getMemoryResource() const noexcept { return *m_resource_p; }
+    std::uint64_t getRevision() const noexcept { return m_revision; }
+    std::span<const std::string_view> getEntries() const noexcept { return m_entries; }
+    const std::string_view * data() const noexcept { return m_entries.data(); }
+    std::size_t size() const noexcept { return m_entries.size(); }
     [[nodiscard]] bool empty() const noexcept { return m_entries.empty(); }
-    [[nodiscard]] std::string_view operator[](std::size_t index) const noexcept { return m_entries[index]; }
-    [[nodiscard]] std::string_view front() const noexcept { return m_entries.front(); }
-    [[nodiscard]] std::string_view back() const noexcept { return m_entries.back(); }
-    [[nodiscard]] const_iterator begin() const noexcept { return m_entries.data(); }
-    [[nodiscard]] const_iterator end() const noexcept { return m_entries.data() + m_entries.size(); }
-    [[nodiscard]] const_iterator cbegin() const noexcept { return this->begin(); }
-    [[nodiscard]] const_iterator cend() const noexcept { return this->end(); }
-    [[nodiscard]] const_reverse_iterator rbegin() const noexcept { return const_reverse_iterator {this->end()}; }
-    [[nodiscard]] const_reverse_iterator rend() const noexcept { return const_reverse_iterator {this->begin()}; }
-    [[nodiscard]] const_reverse_iterator crbegin() const noexcept { return this->rbegin(); }
-    [[nodiscard]] const_reverse_iterator crend() const noexcept { return this->rend(); }
+    std::string_view operator[](std::size_t index) const noexcept { return m_entries[index]; }
+    std::string_view front() const noexcept { return m_entries.front(); }
+    std::string_view back() const noexcept { return m_entries.back(); }
+    const_iterator begin() const noexcept { return m_entries.data(); }
+    const_iterator end() const noexcept { return m_entries.data() + m_entries.size(); }
+    const_iterator cbegin() const noexcept { return this->begin(); }
+    const_iterator cend() const noexcept { return this->end(); }
+    const_reverse_iterator rbegin() const noexcept { return const_reverse_iterator {this->end()}; }
+    const_reverse_iterator rend() const noexcept { return const_reverse_iterator {this->begin()}; }
+    const_reverse_iterator crbegin() const noexcept { return this->rbegin(); }
+    const_reverse_iterator crend() const noexcept { return this->rend(); }
 private:
     std::pmr::memory_resource * m_resource_p = std::pmr::get_default_resource();
     std::uint64_t m_source_id = 0;

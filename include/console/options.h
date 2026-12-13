@@ -48,10 +48,10 @@ public:
     }
     constexpr Self & setMemoryResource(std::pmr::memory_resource & resource) noexcept { m_memory_resource_p = std::addressof(resource); return *this; }
 public:
-    [[nodiscard]] constexpr std::size_t getMaxLines() const noexcept { return m_max_lines; }
-    [[nodiscard]] constexpr std::size_t getTextBufferBytes() const noexcept { return m_text_buffer_bytes; }
-    [[nodiscard]] constexpr std::size_t getMaxRuns() const noexcept { return m_max_runs; }
-    [[nodiscard]] constexpr ReadBufferCapacity getReadBufferCapacity() const noexcept
+    constexpr std::size_t getMaxLines() const noexcept { return m_max_lines; }
+    constexpr std::size_t getTextBufferBytes() const noexcept { return m_text_buffer_bytes; }
+    constexpr std::size_t getMaxRuns() const noexcept { return m_max_runs; }
+    constexpr ReadBufferCapacity getReadBufferCapacity() const noexcept
     {
         return {
             .m_max_lines = m_max_lines,
@@ -59,19 +59,19 @@ public:
             .m_text_buffer_bytes = m_text_buffer_bytes,
         };
     }
-    [[nodiscard]] constexpr std::size_t getHistoryCapacity() const noexcept { return m_history_capacity; }
-    [[nodiscard]] constexpr std::size_t getMaxInputBytes() const noexcept { return m_max_input_bytes; }
-    [[nodiscard]] constexpr std::size_t getSubmittedQueueCapacity() const noexcept { return m_submitted_queue_capacity; }
-    [[nodiscard]] constexpr std::string_view getInputPrompt() const noexcept { return m_input_prompt; }
-    [[nodiscard]] constexpr StandardStreamFlags getRedirectStreams() const noexcept { return m_redirect_stream_flags; }
-    [[nodiscard]] constexpr ConsoleFlags getFlags() const noexcept { return m_flags; }
-    [[nodiscard]] constexpr AnyWakeableRef getWakeTarget(WakeTargetKind wake_target_kind) const noexcept
+    constexpr std::size_t getHistoryCapacity() const noexcept { return m_history_capacity; }
+    constexpr std::size_t getMaxInputBytes() const noexcept { return m_max_input_bytes; }
+    constexpr std::size_t getSubmittedQueueCapacity() const noexcept { return m_submitted_queue_capacity; }
+    constexpr std::string_view getInputPrompt() const noexcept { return m_input_prompt; }
+    constexpr StandardStreamFlags getRedirectStreams() const noexcept { return m_redirect_stream_flags; }
+    constexpr ConsoleFlags getFlags() const noexcept { return m_flags; }
+    constexpr AnyWakeableRef getWakeTarget(WakeTargetKind wake_target_kind) const noexcept
     {
         const std::size_t index = std::to_underlying(wake_target_kind);
         assert(index < m_wake_targets.size());
         return m_wake_targets[index];
     }
-    [[nodiscard]] std::pmr::memory_resource & getMemoryResource() const noexcept
+    std::pmr::memory_resource & getMemoryResource() const noexcept
     { return m_memory_resource_p ? *m_memory_resource_p : *std::pmr::get_default_resource(); }
 private:
     std::size_t m_max_lines = config::k_default_max_lines;

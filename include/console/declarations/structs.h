@@ -21,10 +21,10 @@ namespace lcf::console {
 
 struct Rgb
 {
-    [[nodiscard]] constexpr std::uint8_t getR() const noexcept { return m_r; }
-    [[nodiscard]] constexpr std::uint8_t getG() const noexcept { return m_g; }
-    [[nodiscard]] constexpr std::uint8_t getB() const noexcept { return m_b; }
-    [[nodiscard]] constexpr bool operator==(const Rgb &) const noexcept = default;
+    constexpr std::uint8_t getR() const noexcept { return m_r; }
+    constexpr std::uint8_t getG() const noexcept { return m_g; }
+    constexpr std::uint8_t getB() const noexcept { return m_b; }
+    constexpr bool operator==(const Rgb &) const noexcept = default;
 
     std::uint8_t m_r = 0;
     std::uint8_t m_g = 0;
@@ -51,38 +51,38 @@ public:
     constexpr Color(Rgb rgb) noexcept : m_value(rgb) {}
     constexpr Color(std::uint8_t r, std::uint8_t g, std::uint8_t b) noexcept : m_value(Rgb {r, g, b}) {}
 public:
-    [[nodiscard]] constexpr ColorKind getKind() const noexcept { return static_cast<ColorKind>(m_value.index()); }
-    [[nodiscard]] constexpr value_t getValue() const noexcept { return m_value; }
-    [[nodiscard]] constexpr bool isDefault() const noexcept { return std::holds_alternative<std::monostate>(m_value); }
-    [[nodiscard]] constexpr bool isIndexed() const noexcept { return std::holds_alternative<IndexedColor>(m_value); }
-    [[nodiscard]] constexpr bool isRgb() const noexcept { return std::holds_alternative<Rgb>(m_value); }
-    [[nodiscard]] constexpr std::optional<std::uint8_t> getIndex() const noexcept
+    constexpr ColorKind getKind() const noexcept { return static_cast<ColorKind>(m_value.index()); }
+    constexpr value_t getValue() const noexcept { return m_value; }
+    constexpr bool isDefault() const noexcept { return std::holds_alternative<std::monostate>(m_value); }
+    constexpr bool isIndexed() const noexcept { return std::holds_alternative<IndexedColor>(m_value); }
+    constexpr bool isRgb() const noexcept { return std::holds_alternative<Rgb>(m_value); }
+    constexpr std::optional<std::uint8_t> getIndex() const noexcept
     {
         if (const auto * index_p = std::get_if<IndexedColor>(&m_value)) { return std::to_underlying(*index_p); }
         return std::nullopt;
     }
-    [[nodiscard]] constexpr std::optional<Rgb> getRgb() const noexcept
+    constexpr std::optional<Rgb> getRgb() const noexcept
     {
         if (const auto * rgb_p = std::get_if<Rgb>(&m_value)) { return *rgb_p; }
         return std::nullopt;
     }
-    [[nodiscard]] constexpr bool operator==(const Color &) const noexcept = default;
+    constexpr bool operator==(const Color &) const noexcept = default;
 private:
     value_t m_value {};
 };
 
 struct TextStyle
 {
-    [[nodiscard]] constexpr Color getForeground() const noexcept { return m_foreground; }
-    [[nodiscard]] constexpr Color getBackground() const noexcept { return m_background; }
-    [[nodiscard]] constexpr TextStyleFlags getFlags() const noexcept { return m_flags; }
-    [[nodiscard]] constexpr bool isBold() const noexcept { return has_flags(m_flags, TextStyleFlags::eBold); }
-    [[nodiscard]] constexpr bool isDim() const noexcept { return has_flags(m_flags, TextStyleFlags::eDim); }
-    [[nodiscard]] constexpr bool isItalic() const noexcept { return has_flags(m_flags, TextStyleFlags::eItalic); }
-    [[nodiscard]] constexpr bool isUnderlined() const noexcept { return has_flags(m_flags, TextStyleFlags::eUnderline); }
-    [[nodiscard]] constexpr bool isInverse() const noexcept { return has_flags(m_flags, TextStyleFlags::eInverse); }
-    [[nodiscard]] constexpr bool isStrikethrough() const noexcept { return has_flags(m_flags, TextStyleFlags::eStrikethrough); }
-    [[nodiscard]] constexpr bool operator==(const TextStyle &) const noexcept = default;
+    constexpr Color getForeground() const noexcept { return m_foreground; }
+    constexpr Color getBackground() const noexcept { return m_background; }
+    constexpr TextStyleFlags getFlags() const noexcept { return m_flags; }
+    constexpr bool isBold() const noexcept { return has_flags(m_flags, TextStyleFlags::eBold); }
+    constexpr bool isDim() const noexcept { return has_flags(m_flags, TextStyleFlags::eDim); }
+    constexpr bool isItalic() const noexcept { return has_flags(m_flags, TextStyleFlags::eItalic); }
+    constexpr bool isUnderlined() const noexcept { return has_flags(m_flags, TextStyleFlags::eUnderline); }
+    constexpr bool isInverse() const noexcept { return has_flags(m_flags, TextStyleFlags::eInverse); }
+    constexpr bool isStrikethrough() const noexcept { return has_flags(m_flags, TextStyleFlags::eStrikethrough); }
+    constexpr bool operator==(const TextStyle &) const noexcept = default;
 
     Color m_foreground {};
     Color m_background {};
@@ -91,9 +91,9 @@ struct TextStyle
 
 struct StyledRun
 {
-    [[nodiscard]] constexpr std::string_view getText() const noexcept { return m_text; }
-    [[nodiscard]] constexpr TextStyle getStyle() const noexcept { return m_style; }
-    [[nodiscard]] constexpr bool operator==(const StyledRun &) const noexcept = default;
+    constexpr std::string_view getText() const noexcept { return m_text; }
+    constexpr TextStyle getStyle() const noexcept { return m_style; }
+    constexpr bool operator==(const StyledRun &) const noexcept = default;
 
     std::string_view m_text {};
     TextStyle m_style {};
@@ -101,9 +101,9 @@ struct StyledRun
 
 struct StyledLine
 {
-    [[nodiscard]] constexpr std::uint64_t getSequence() const noexcept { return m_sequence; }
-    [[nodiscard]] constexpr StreamKind getStreamKind() const noexcept { return m_stream_kind; }
-    [[nodiscard]] constexpr std::span<const StyledRun> getRuns() const noexcept { return m_runs; }
+    constexpr std::uint64_t getSequence() const noexcept { return m_sequence; }
+    constexpr StreamKind getStreamKind() const noexcept { return m_stream_kind; }
+    constexpr std::span<const StyledRun> getRuns() const noexcept { return m_runs; }
 
     std::uint64_t m_sequence = 0;
     StreamKind m_stream_kind = StreamKind::eStdout;
@@ -112,11 +112,11 @@ struct StyledLine
 
 struct InputState
 {
-    [[nodiscard]] constexpr std::string_view getPrompt() const noexcept { return m_prompt; }
-    [[nodiscard]] constexpr std::string_view getText() const noexcept { return m_text; }
-    [[nodiscard]] constexpr std::size_t getCursorByteOffset() const noexcept { return m_cursor_byte_offset; }
-    [[nodiscard]] constexpr std::optional<std::size_t> getHistoryIndex() const noexcept { return m_history_index; }
-    [[nodiscard]] constexpr bool operator==(const InputState &) const noexcept = default;
+    constexpr std::string_view getPrompt() const noexcept { return m_prompt; }
+    constexpr std::string_view getText() const noexcept { return m_text; }
+    constexpr std::size_t getCursorByteOffset() const noexcept { return m_cursor_byte_offset; }
+    constexpr std::optional<std::size_t> getHistoryIndex() const noexcept { return m_history_index; }
+    constexpr bool operator==(const InputState &) const noexcept = default;
 
     std::string m_prompt {};
     std::string m_text {};
@@ -126,9 +126,9 @@ struct InputState
 
 struct CompletionContext
 {
-    [[nodiscard]] constexpr std::string_view getInput() const noexcept { return m_input; }
-    [[nodiscard]] constexpr std::size_t getCursorByteOffset() const noexcept { return m_cursor_byte_offset; }
-    [[nodiscard]] constexpr bool operator==(const CompletionContext &) const noexcept = default;
+    constexpr std::string_view getInput() const noexcept { return m_input; }
+    constexpr std::size_t getCursorByteOffset() const noexcept { return m_cursor_byte_offset; }
+    constexpr bool operator==(const CompletionContext &) const noexcept = default;
 
     std::string_view m_input {};
     std::size_t m_cursor_byte_offset = 0;
@@ -136,16 +136,16 @@ struct CompletionContext
 
 struct CompletionCandidate
 {
-    [[nodiscard]] constexpr std::size_t getReplaceBegin() const noexcept { return m_replace_begin; }
-    [[nodiscard]] constexpr std::size_t getReplaceEnd() const noexcept { return m_replace_end; }
-    [[nodiscard]] constexpr std::string_view getInsertText() const noexcept { return m_insert_text; }
-    [[nodiscard]] constexpr std::string_view getLabel() const noexcept
+    constexpr std::size_t getReplaceBegin() const noexcept { return m_replace_begin; }
+    constexpr std::size_t getReplaceEnd() const noexcept { return m_replace_end; }
+    constexpr std::string_view getInsertText() const noexcept { return m_insert_text; }
+    constexpr std::string_view getLabel() const noexcept
     {
         if (m_label.empty()) { return m_insert_text; }
         return m_label;
     }
-    [[nodiscard]] constexpr std::string_view getDescription() const noexcept { return m_description; }
-    [[nodiscard]] constexpr bool operator==(const CompletionCandidate &) const noexcept = default;
+    constexpr std::string_view getDescription() const noexcept { return m_description; }
+    constexpr bool operator==(const CompletionCandidate &) const noexcept = default;
 
     std::size_t m_replace_begin = 0;
     std::size_t m_replace_end = 0;
@@ -156,10 +156,10 @@ struct CompletionCandidate
 
 struct CompletionResult
 {
-    [[nodiscard]] constexpr std::string_view getInlineHint() const noexcept { return m_inline_hint; }
-    [[nodiscard]] constexpr std::span<const CompletionCandidate> getCandidates() const noexcept { return m_candidates; }
-    [[nodiscard]] constexpr bool isEmpty() const noexcept { return m_inline_hint.empty() and m_candidates.empty(); }
-    [[nodiscard]] constexpr bool operator==(const CompletionResult &) const noexcept = default;
+    constexpr std::string_view getInlineHint() const noexcept { return m_inline_hint; }
+    constexpr std::span<const CompletionCandidate> getCandidates() const noexcept { return m_candidates; }
+    constexpr bool isEmpty() const noexcept { return m_inline_hint.empty() and m_candidates.empty(); }
+    constexpr bool operator==(const CompletionResult &) const noexcept = default;
 
     std::string m_inline_hint {};
     std::vector<CompletionCandidate> m_candidates {};
@@ -167,15 +167,15 @@ struct CompletionResult
 
 struct ConsoleSnapshot
 {
-    [[nodiscard]] constexpr std::uint64_t getRevision() const noexcept { return m_revision; }
-    [[nodiscard]] constexpr std::uint64_t getTotalLineCount() const noexcept { return m_total_line_count; }
-    [[nodiscard]] constexpr std::size_t getLineCount() const noexcept { return m_line_count; }
-    [[nodiscard]] constexpr std::size_t getHistoryCount() const noexcept { return m_history_count; }
-    [[nodiscard]] constexpr std::size_t getPendingSubmittedLineCount() const noexcept { return m_pending_submitted_line_count; }
-    [[nodiscard]] constexpr StandardStreamFlags getAttachedStandardStreams() const noexcept { return m_attached_streams; }
-    [[nodiscard]] constexpr ConsoleFlags getFlags() const noexcept { return m_flags; }
-    [[nodiscard]] constexpr bool isStopRequested() const noexcept { return m_stop_requested; }
-    [[nodiscard]] constexpr bool operator==(const ConsoleSnapshot &) const noexcept = default;
+    constexpr std::uint64_t getRevision() const noexcept { return m_revision; }
+    constexpr std::uint64_t getTotalLineCount() const noexcept { return m_total_line_count; }
+    constexpr std::size_t getLineCount() const noexcept { return m_line_count; }
+    constexpr std::size_t getHistoryCount() const noexcept { return m_history_count; }
+    constexpr std::size_t getPendingSubmittedLineCount() const noexcept { return m_pending_submitted_line_count; }
+    constexpr StandardStreamFlags getAttachedStandardStreams() const noexcept { return m_attached_streams; }
+    constexpr ConsoleFlags getFlags() const noexcept { return m_flags; }
+    constexpr bool isStopRequested() const noexcept { return m_stop_requested; }
+    constexpr bool operator==(const ConsoleSnapshot &) const noexcept = default;
 
     std::uint64_t m_revision = 0;
     std::uint64_t m_total_line_count = 0;
@@ -189,10 +189,10 @@ struct ConsoleSnapshot
 
 struct ReadBufferCapacity
 {
-    [[nodiscard]] constexpr std::size_t getMaxLines() const noexcept { return m_max_lines; }
-    [[nodiscard]] constexpr std::size_t getMaxRuns() const noexcept { return m_max_runs; }
-    [[nodiscard]] constexpr std::size_t getTextBufferBytes() const noexcept { return m_text_buffer_bytes; }
-    [[nodiscard]] constexpr bool operator==(const ReadBufferCapacity &) const noexcept = default;
+    constexpr std::size_t getMaxLines() const noexcept { return m_max_lines; }
+    constexpr std::size_t getMaxRuns() const noexcept { return m_max_runs; }
+    constexpr std::size_t getTextBufferBytes() const noexcept { return m_text_buffer_bytes; }
+    constexpr bool operator==(const ReadBufferCapacity &) const noexcept = default;
 
     std::size_t m_max_lines = 0;
     std::size_t m_max_runs = 0;
@@ -201,9 +201,9 @@ struct ReadBufferCapacity
 
 struct HistoryBufferCapacity
 {
-    [[nodiscard]] constexpr std::size_t getMaxEntries() const noexcept { return m_max_entries; }
-    [[nodiscard]] constexpr std::size_t getTextBufferBytes() const noexcept { return m_text_buffer_bytes; }
-    [[nodiscard]] constexpr bool operator==(const HistoryBufferCapacity &) const noexcept = default;
+    constexpr std::size_t getMaxEntries() const noexcept { return m_max_entries; }
+    constexpr std::size_t getTextBufferBytes() const noexcept { return m_text_buffer_bytes; }
+    constexpr bool operator==(const HistoryBufferCapacity &) const noexcept = default;
 
     std::size_t m_max_entries = 0;
     std::size_t m_text_buffer_bytes = 0;
@@ -223,10 +223,10 @@ struct StorageRequirements
         return *this;
     }
 
-    [[nodiscard]] constexpr std::size_t getSizeBytes() const noexcept { return m_size_bytes; }
-    [[nodiscard]] constexpr std::size_t getAlignment() const noexcept { return m_alignment; }
-    [[nodiscard]] constexpr bool isEmpty() const noexcept { return m_size_bytes == 0u; }
-    [[nodiscard]] constexpr bool operator==(const StorageRequirements &) const noexcept = default;
+    constexpr std::size_t getSizeBytes() const noexcept { return m_size_bytes; }
+    constexpr std::size_t getAlignment() const noexcept { return m_alignment; }
+    constexpr bool isEmpty() const noexcept { return m_size_bytes == 0u; }
+    constexpr bool operator==(const StorageRequirements &) const noexcept = default;
 
     std::size_t m_size_bytes = 0;
     std::size_t m_alignment = 1;

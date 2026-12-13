@@ -42,7 +42,7 @@ public:
 public:
     void signal() const noexcept;
     void drain() const noexcept;
-    [[nodiscard]] int getReadFd() const noexcept { return m_read_fd; }
+    int getReadFd() const noexcept { return m_read_fd; }
 private:
     void init() noexcept;
     void close() noexcept;
@@ -53,13 +53,13 @@ private:
 
 struct NativeIoRedirect
 {
-    [[nodiscard]] bool canReadHostInput(ConsoleFlags console_flags) const noexcept
+    bool canReadHostInput(ConsoleFlags console_flags) const noexcept
     { return not has_flags(console_flags, ConsoleFlags::eNoHostInput) and m_stdin.m_original_available and m_stdin.m_orig_fd >= 0; }
-    [[nodiscard]] bool readOutputPipe(
+    bool readOutputPipe(
         PosixOutputChannel & channel, StreamKind stream_kind,
         const IoRedirectCallbacks & callbacks, bool mirror_host_output) noexcept;
-    [[nodiscard]] bool readHostInput(const IoRedirectCallbacks & callbacks) noexcept;
-    [[nodiscard]] nfds_t collectPollFds(std::span<pollfd, k_max_poll_fds> poll_fds, bool include_wake, ConsoleFlags console_flags) const noexcept;
+    bool readHostInput(const IoRedirectCallbacks & callbacks) noexcept;
+    nfds_t collectPollFds(std::span<pollfd, k_max_poll_fds> poll_fds, bool include_wake, ConsoleFlags console_flags) const noexcept;
     
     std::array<PosixOutputChannel, k_output_channel_count> m_outputs {};
     PosixStdinChannel m_stdin {};

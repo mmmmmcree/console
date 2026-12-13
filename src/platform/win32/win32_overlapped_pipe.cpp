@@ -24,9 +24,9 @@ public:
     UniqueHandle(const UniqueHandle &) = delete;
     UniqueHandle & operator=(const UniqueHandle &) = delete;
 public:
-    [[nodiscard]] bool isValid() const noexcept { return m_handle != nullptr and m_handle != INVALID_HANDLE_VALUE; }
-    [[nodiscard]] HANDLE get() const noexcept { return m_handle; }
-    [[nodiscard]] HANDLE release() noexcept { return std::exchange(m_handle, nullptr); }
+    bool isValid() const noexcept { return m_handle != nullptr and m_handle != INVALID_HANDLE_VALUE; }
+    HANDLE get() const noexcept { return m_handle; }
+    HANDLE release() noexcept { return std::exchange(m_handle, nullptr); }
     void reset() noexcept
     {
         if (this->isValid()) { CloseHandle(m_handle); }
@@ -36,7 +36,7 @@ private:
     HANDLE m_handle = nullptr;
 };
 
-[[nodiscard]] std::error_code last_win32_error(DWORD code = GetLastError()) noexcept
+std::error_code last_win32_error(DWORD code = GetLastError()) noexcept
 {
     if (code != ERROR_SUCCESS) { return {static_cast<int>(code), std::system_category()}; }
     return make_error_code(errc::io_redirect_failed);

@@ -11,13 +11,13 @@ namespace stdv = std::views;
 
 namespace {
 
-[[nodiscard]] constexpr std::size_t ring_index(std::size_t base, std::size_t offset, std::size_t capacity) noexcept
+constexpr std::size_t ring_index(std::size_t base, std::size_t offset, std::size_t capacity) noexcept
 {
     return (base + offset) % capacity;
 }
 
 template <typename Slot>
-[[nodiscard]] auto ring_view(const std::pmr::vector<Slot> & ring, std::size_t first, std::size_t count) noexcept
+auto ring_view(const std::pmr::vector<Slot> & ring, std::size_t first, std::size_t count) noexcept
 {
     return stdv::iota(std::size_t {0u}, count) |
         stdv::transform([&ring, first](std::size_t offset) noexcept -> const Slot & {
@@ -39,7 +39,7 @@ void StyledLineBuffer::appendText(std::string_view text, TextStyle style, Stream
 
 void StyledLineBuffer::newline(StreamKind stream_kind) noexcept
 {
-    if (not m_active_line_open) { (void)this->ensureActiveLine(stream_kind); }
+    if (not m_active_line_open) { this->ensureActiveLine(stream_kind); }
     m_active_line_open = false;
     m_carriage_return_pending = false;
     ++m_revision;

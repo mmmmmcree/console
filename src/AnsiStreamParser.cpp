@@ -68,7 +68,7 @@ constexpr std::array<TextStyleFlags, k_sgr_clear_max - k_sgr_clear_base + 1u> k_
     TextStyleFlags::eStrikethrough,
 }};
 
-[[nodiscard]] AnsiMode consume_csi_byte(CsiAccumulator & csi, char ch, TextStyle & style, StyledLineBuffer & buffer) noexcept;
+AnsiMode consume_csi_byte(CsiAccumulator & csi, char ch, TextStyle & style, StyledLineBuffer & buffer) noexcept;
 void apply_sgr(TextStyle & style, std::span<const std::uint16_t> remaining) noexcept;
 void apply_sgr_code(TextStyle & style, unsigned code, std::span<const std::uint16_t> & remaining) noexcept;
 void apply_standard_color(Color & target, std::span<const std::uint16_t> & remaining, unsigned slot) noexcept;
@@ -156,7 +156,7 @@ AnsiMode consume_csi_byte(CsiAccumulator & csi, char ch, TextStyle & style, Styl
     return AnsiMode::eGround;
 }
 
-[[nodiscard]] constexpr std::uint16_t pop_param(std::span<const std::uint16_t> & remaining) noexcept
+constexpr std::uint16_t pop_param(std::span<const std::uint16_t> & remaining) noexcept
 {
     const std::uint16_t value = remaining.front();
     remaining = remaining.subspan(1u);
@@ -191,7 +191,7 @@ void apply_standard_color(Color & target, std::span<const std::uint16_t> & remai
     if (slot == k_sgr_color_default) { target = Color {}; }
 }
 
-[[nodiscard]] constexpr std::uint8_t clamp_color_channel(std::uint16_t value) noexcept
+constexpr std::uint8_t clamp_color_channel(std::uint16_t value) noexcept
 {
     return static_cast<std::uint8_t>(std::min(value, k_max_color_channel));
 }

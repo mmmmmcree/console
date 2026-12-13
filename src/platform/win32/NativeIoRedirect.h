@@ -65,15 +65,15 @@ struct Win32StdinChannel
 
 struct NativeIoRedirect
 {
-    [[nodiscard]] bool canReadHostInput(ConsoleFlags console_flags) const noexcept
+    bool canReadHostInput(ConsoleFlags console_flags) const noexcept
     { return not has_flags(console_flags, ConsoleFlags::eNoHostInput) and m_stdin.m_original_available and m_stdin.m_orig_handle != nullptr; }
-    [[nodiscard]] bool readOutputPipe(
+    bool readOutputPipe(
         Win32OutputChannel & channel, StreamKind stream_kind,
         const IoRedirectCallbacks & callbacks, bool mirror_host_output) noexcept;
     void drainOutputPipeOnClose(
         Win32OutputChannel & channel, StreamKind stream_kind,
         const IoRedirectCallbacks & callbacks, bool mirror_host_output) noexcept;
-    [[nodiscard]] bool readHostInput(const IoRedirectCallbacks & callbacks, bool mirror_host_output) noexcept;
+    bool readHostInput(const IoRedirectCallbacks & callbacks, bool mirror_host_output) noexcept;
     void appendAndMirrorCodepoint(char32_t codepoint, HANDLE orig_stdout, bool mirror_host_output) noexcept;
     void handleHostEnter(HANDLE orig_stdout, const IoRedirectCallbacks & callbacks, bool mirror_host_output) noexcept;
     void handleHostBackspace(HANDLE orig_stdout, bool mirror_host_output) noexcept;

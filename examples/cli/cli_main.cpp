@@ -43,7 +43,7 @@ void print_new_lines(const con::Console & console, con::ReadBuffer & read_buffer
     }
 }
 
-[[nodiscard]] con::CompletionResult complete_input(
+con::CompletionResult complete_input(
     const con::Console & console, con::HistoryBuffer & history_buffer, con::CompletionContext ctx)
 {
     con::CompletionResult result {};
@@ -69,8 +69,7 @@ void print_new_lines(const con::Console & console, con::ReadBuffer & read_buffer
                 result.m_inline_hint.assign(first.getInsertText().substr(prefix.size()));
             }
         }
-        if (result.m_inline_hint.empty()) {
-            (void)console.readHistory(history_buffer);
+        if (result.m_inline_hint.empty() and console.readHistory(history_buffer)) {
             for (std::string_view entry : history_buffer | stdv::reverse) {
                 if (entry.size() > prefix.size() and entry.starts_with(prefix)) {
                     result.m_inline_hint.assign(entry.substr(prefix.size()));
@@ -82,7 +81,7 @@ void print_new_lines(const con::Console & console, con::ReadBuffer & read_buffer
     return result;
 }
 
-[[nodiscard]] bool dispatch_line(con::Console & console, con::HistoryBuffer & history_buffer, std::string_view line)
+bool dispatch_line(con::Console & console, con::HistoryBuffer & history_buffer, std::string_view line)
 {
     if (line == "/quit") { return false; }
     if (line == "/help") {
@@ -90,12 +89,13 @@ void print_new_lines(const con::Console & console, con::ReadBuffer & read_buffer
             console.writeLine(con::StreamKind::eSystem, std::string {cmd.m_name} + " - " + std::string {cmd.m_description});
         }
     } else if (line == "/history") {
-        (void)console.readHistory(history_buffer);
-        for (std::string_view entry : history_buffer) {
-            console.writeLine(con::StreamKind::eSystem, entry);
+        if (console.readHistory(history_buffer)) {
+            for (std::string_view entry : history_buffer) {
+                console.writeLine(con::StreamKind::eSystem, entry);
+            }
         }
     } else if (line.starts_with("/prompt ")) {
-        (void)console.setInputPrompt(line.substr(8u));
+        console.setInputPrompt(line.substr(8u));
         console.writeLine(con::StreamKind::eSystem, "Prompt updated.");
     } else if (line == "/clear") {
         console.clear(con::ConsoleClearFlags::eOutput);
@@ -120,9 +120,9 @@ int main(int argc, char ** argv)
     con::Console console = std::move(*expected_console);
 
     con::ReadBuffer read_buffer;
-    (void)read_buffer.reserve(console.getReadBufferCapacity());
+    read_buffer.reserve(console.getReadBufferCapacity());
     con::HistoryBuffer history_buffer;
-    (void)history_buffer.reserve(console.getHistoryBufferCapacity());
+    history_buffer.reserve(console.getHistoryBufferCapacity());
 
     console.setCompletionProvider([&](con::CompletionContext ctx) {
         return complete_input(console, history_buffer, ctx);
@@ -146,7 +146,7 @@ int main(int argc, char ** argv)
             console.applyAction(con::EditAction::eSubmit);
         }
         while (auto line = console.tryPopSubmittedLine()) {
-            (void)dispatch_line(console, history_buffer, *line);
+            dispatch_line(console, history_buffer, *line);
         }
         console.triggerInterrupt();
         print_new_lines(console, read_buffer, last_printed_seq);
@@ -161,7 +161,7 @@ int main(int argc, char ** argv)
         std::cout << console.copyInputState().getPrompt() << std::flush;
         if (not std::getline(std::cin, line)) { break; }
         if (not line.empty() and line.back() == '\r') { line.pop_back(); }
-        (void)console.submitLine(line);
+        console.submitLine(line);
         bool keep_running = true;
         while (auto submitted = console.tryPopSubmittedLine()) {
             if (not dispatch_line(console, history_buffer, *submitted)) {

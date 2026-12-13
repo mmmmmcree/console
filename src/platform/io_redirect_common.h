@@ -50,8 +50,8 @@ inline constexpr std::array<OutputChannelSpec, k_output_channel_count> k_output_
 
 struct PendingLineBuffer
 {
-    [[nodiscard]] std::string_view view() const noexcept { return std::string_view {std::span {m_data}.first(m_length)}; }
-    [[nodiscard]] bool isEmpty() const noexcept { return m_length == 0u; }
+    std::string_view view() const noexcept { return std::string_view {std::span {m_data}.first(m_length)}; }
+    bool isEmpty() const noexcept { return m_length == 0u; }
     void clear() noexcept { m_length = 0u; }
     bool append(std::string_view bytes) noexcept
     {
@@ -89,7 +89,7 @@ inline void disable_standard_output_buffering(std::size_t channel_index) noexcep
 }
 
 template <std::integral TimeoutRep>
-[[nodiscard]] TimeoutRep compute_wait_timeout_ms(
+TimeoutRep compute_wait_timeout_ms(
     std::optional<std::chrono::steady_clock::time_point> deadline,
     TimeoutRep infinite_value,
     std::int64_t max_finite_ms) noexcept

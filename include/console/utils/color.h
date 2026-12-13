@@ -12,7 +12,7 @@
 LCF_CONSOLE_EXPORT
 namespace lcf::console {
 
-[[nodiscard]] constexpr Rgb xterm_color_to_rgb(std::uint8_t index) noexcept
+constexpr Rgb xterm_color_to_rgb(std::uint8_t index) noexcept
 {
     constexpr std::uint8_t k_ansi16_count = 16u;
     constexpr std::uint8_t k_grayscale_start = 232u;
@@ -36,14 +36,14 @@ namespace lcf::console {
     return {k_cube[cube_index / k_cube_plane], k_cube[(cube_index / k_cube_stride) % k_cube_stride], k_cube[cube_index % k_cube_stride]};
 }
 
-[[nodiscard]] constexpr Rgb xterm_color_to_rgb(IndexedColor index) noexcept { return xterm_color_to_rgb(std::to_underlying(index)); }
+constexpr Rgb xterm_color_to_rgb(IndexedColor index) noexcept { return xterm_color_to_rgb(std::to_underlying(index)); }
 
-[[nodiscard]] constexpr std::optional<Rgb> to_rgb(Color color) noexcept
+constexpr std::optional<Rgb> to_rgb(Color color) noexcept
 {
     if (const auto index = color.getIndex()) { return xterm_color_to_rgb(*index); }
     return color.getRgb();
 }
 
-[[nodiscard]] constexpr Rgb resolve_rgb(Color color, Rgb fallback) noexcept { return to_rgb(color).value_or(fallback); }
+constexpr Rgb resolve_rgb(Color color, Rgb fallback) noexcept { return to_rgb(color).value_or(fallback); }
 
 } // namespace lcf::console
