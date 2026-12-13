@@ -56,7 +56,7 @@ elseif(UNIX)
     list(APPEND imgui_host_sources renderer_opengl.cpp)
 endif()
 
-add_executable(${imgui_host_target} EXCLUDE_FROM_ALL ${imgui_host_sources})
+add_executable(${imgui_host_target} ${lib_example_exclude_from_all} ${imgui_host_sources})
 lcf_executable_target(${imgui_host_target}
     LCFLog::log
     LCFWindow::window

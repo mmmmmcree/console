@@ -2,7 +2,8 @@ include("${lib_root}/cmake/utilities/deps_manifest.cmake")
 
 set(sandbox_target ${lib_target}_sandbox)
 
-if(NOT ${lib_option_prefix}_IN_MAIN_BUILD)
+lcf_deps_manifest_is_satisfied("${CMAKE_CURRENT_LIST_DIR}/deps.json" _sandbox_deps_ready)
+if(NOT _sandbox_deps_ready AND NOT ${lib_option_prefix}_IN_MAIN_BUILD)
     lcf_read_deps_packages("${CMAKE_CURRENT_LIST_DIR}/deps.json" _sandbox_packages)
     include("${lib_root}/cmake/utilities/deferred_subbuild.cmake")
     lcf_defer_subbuild(

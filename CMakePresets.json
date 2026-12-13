@@ -16,6 +16,14 @@
             }
         },
         {
+            "name": "dev-base",
+            "hidden": true,
+            "inherits": "base",
+            "cacheVariables": {
+                "LCF_CONSOLE_IN_MAIN_BUILD": "ON"
+            }
+        },
+        {
             "name": "msvc",
             "inherits": "base",
             "condition": {
@@ -32,6 +40,13 @@
             }
         },
         {
+            "name": "msvc-dev",
+            "inherits": [
+                "msvc",
+                "dev-base"
+            ]
+        },
+        {
             "name": "clang",
             "inherits": "base",
             "cacheVariables": {
@@ -39,11 +54,25 @@
             }
         },
         {
+            "name": "clang-dev",
+            "inherits": [
+                "clang",
+                "dev-base"
+            ]
+        },
+        {
             "name": "gcc",
             "inherits": "base",
             "cacheVariables": {
                 "CMAKE_CXX_COMPILER": "g++"
             }
+        },
+        {
+            "name": "gcc-dev",
+            "inherits": [
+                "gcc",
+                "dev-base"
+            ]
         }
     ]
 }

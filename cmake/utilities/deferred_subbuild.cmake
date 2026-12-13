@@ -4,9 +4,12 @@ include(ExternalProject)
 # Register an on-demand (EXCLUDE_FROM_ALL) deferred sub-build rooted at ${lib_root}.
 # External dependencies are fetched only when one of the registered targets is explicitly built.
 function(lcf_defer_subbuild)
-    cmake_parse_arguments(ARG "" "TARGET" "SUB_OPTIONS;PACKAGES;FORWARD_TARGETS;FORWARD_PREFIXES" ${ARGN})
+    cmake_parse_arguments(ARG "" "TARGET;BUILD_TARGET" "SUB_OPTIONS;PACKAGES;FORWARD_TARGETS;FORWARD_PREFIXES" ${ARGN})
     if(NOT ARG_TARGET)
         message(FATAL_ERROR "lcf_defer_subbuild requires TARGET")
+    endif()
+    if(NOT ARG_BUILD_TARGET)
+        set(ARG_BUILD_TARGET "${ARG_TARGET}")
     endif()
 
     set(target "${ARG_TARGET}")
@@ -81,7 +84,7 @@ function(lcf_defer_subbuild)
         ${step_targets_arg}
         CONFIGURE_HANDLED_BY_BUILD TRUE BUILD_ALWAYS TRUE
         BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR>
-            --config "$<CONFIG>" --target ${target}
+            --config "$<CONFIG>" --target ${ARG_BUILD_TARGET}
         USES_TERMINAL_CONFIGURE TRUE USES_TERMINAL_BUILD TRUE)
 
     add_custom_target(${target} DEPENDS ${target}_project)
